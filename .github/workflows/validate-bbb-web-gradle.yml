@@ -1,0 +1,38 @@
+name: Validate bbb-web Gradle mirror
+on:
+  push:
+    branches: [claudio/validate-gradle-google-mirror]
+permissions:
+  contents: read
+jobs:
+  build-package:
+    runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
+    strategy:
+      matrix:
+        package: [bbb-web]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate artifacts
+        shell: bash
+        run: |
+          ./build/get_external_dependencies.sh
+          ./build/setup.sh ${{ matrix.package }}
+      - name: Sanitize artifact filenames
+        shell: bash
+        run: |
+          if [ -d "artifacts" ]; then
+            echo "Sanitizing filenames to remove problematic characters..."
+            find artifacts -name "*:*" -type f | while read -r file; do
+              # Replace colons with underscores
+              newfile=$(echo "$file" | sed 's/:/_/g')
+              echo "Renaming: $file -> $newfile"
+              mv "$file" "$newfile"
+            done
+            echo "Final artifacts contents:"
+            ls -la artifacts/
+          fi
+      - name: Archive packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: artifacts_${{ matrix.package }}
+          path: artifacts/
