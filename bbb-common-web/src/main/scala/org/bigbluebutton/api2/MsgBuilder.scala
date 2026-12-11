@@ -107,7 +107,7 @@ object MsgBuilder {
 
   def generatePresentationPage(conference: String, room: String, presId: String, presBaseUrl: String, presDir: String,
                                pageId: String, num: Int, pageTokenSecret: String = "",
-                               readSpeakerNotes: Boolean = true): PresentationPageConvertedVO = {
+                               speakerNotesSourceDir: String = ""): PresentationPageConvertedVO = {
     val pageToken = if (pageTokenSecret.nonEmpty) generatePageToken(conference, room, presId, pageId, pageTokenSecret) else ""
     val tokenParam = if (pageToken.nonEmpty) "?pageToken=" + pageToken else ""
     val thumbUrl = presBaseUrl + "/thumbnail/" + pageId + tokenParam
@@ -133,12 +133,10 @@ object MsgBuilder {
     }
 
     val content = readPageTextFile(PageArtifacts.Type.TEXT.file(new File(presDir), pageId).getAbsolutePath)
-    val (speakerNotes, speakerNotesJson, slideTitle) = if (readSpeakerNotes) {
-      val notesDir = Paths.get(presDir, "speakernotes")
-      (readPageTextFile(notesDir.resolve(s"slide-$num.txt").toString),
-        SpeakerNotesJsonReader.readValidJson(notesDir.resolve(s"slide-$num.json")).getOrElse(""),
-        readPageTextFile(notesDir.resolve(s"slide-$num.title.txt").toString))
-    } else ("", "", "")
+    val notesDir = Paths.get(if (speakerNotesSourceDir.isEmpty) presDir else speakerNotesSourceDir, "speakernotes")
+    val speakerNotes = readPageTextFile(notesDir.resolve(s"slide-$num.txt").toString)
+    val speakerNotesJson = SpeakerNotesJsonReader.readValidJson(notesDir.resolve(s"slide-$num.json")).getOrElse("")
+    val slideTitle = readPageTextFile(notesDir.resolve(s"slide-$num.title.txt").toString)
 
     PresentationPageConvertedVO(
       id = pageId,

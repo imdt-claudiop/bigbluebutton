@@ -433,6 +433,28 @@ class PresentationInsertPagesSpec extends AnyFlatSpec {
     assert(a.target.pages(good.id).content == "fine")
   }
 
+  it should "carry speaker notes and the slide title through an applied insert" in {
+    val page = vo(uuid()).copy(speakerNotes = "source notes", speakerNotesJson = """{"paragraphs":[]}""",
+      slideTitle = "source title")
+    val inserted = applied(insertOne(valPods, intent(1, 3), Seq(page))).inserted.head
+    assert(inserted.speakerNotes == page.speakerNotes)
+    assert(inserted.speakerNotesJson == page.speakerNotesJson)
+    assert(inserted.slideTitle == page.slideTitle)
+  }
+
+  it should "drop only the speaker note fields with U+0000 and still insert the pages" in {
+    val nullEscape = "\\" + "u0000"
+    val badText = vo(uuid()).copy(speakerNotes = "a\u0000b",
+      speakerNotesJson = s"""{"text":"${"\\" + nullEscape}"}""", slideTitle = "keep")
+    val badJsonAndTitle = vo(uuid()).copy(speakerNotes = "keep",
+      speakerNotesJson = s"""{"text":"$nullEscape"}""", slideTitle = "a\u0000b")
+    val inserted = applied(insertOne(valPods, intent(1, 3), Seq(badText, badJsonAndTitle))).inserted
+    assert(inserted.map(_.id) == Vector(badText.id, badJsonAndTitle.id))
+    assert(inserted.map(_.speakerNotes) == Vector("", "keep"))
+    assert(inserted.map(_.speakerNotesJson) == Vector(badText.speakerNotesJson, ""))
+    assert(inserted.map(_.slideTitle) == Vector("keep", ""))
+  }
+
   it should "Ac-B 16: refuse a partial overlap with the target, discarding only the ids of no presentation" in {
     val fresh = uuid()
     val result = insertOne(valPods, intent(1, 3), Seq(vo(fresh), vo(idAt(valTarget, 1))))

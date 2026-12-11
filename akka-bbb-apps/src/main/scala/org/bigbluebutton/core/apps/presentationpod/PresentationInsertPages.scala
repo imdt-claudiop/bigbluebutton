@@ -215,6 +215,9 @@ object PresentationInsertPages {
 
   private val PageIdPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$".r
 
+  // An even number of preceding backslashes leaves the JSON Unicode escape active.
+  private val JsonNullEscape = """(?:^|[^\\])(?:\\\\)*\\u0000""".r
+
   /** The pages of an insert after validatePages: the text of a page with U+0000 is dropped. */
   case class ValidPages(pages: Vector[PresentationPageConvertedVO], droppedContent: Vector[String])
 
@@ -241,7 +244,15 @@ object PresentationInsertPages {
     else {
       // pres_page."content" is text, which cannot hold U+0000: the text of that page is dropped, not refused.
       val dropped = pages.filter(_.content.contains('\u0000')).map(_.id)
-      Right(ValidPages(pages.map(p => if (p.content.contains('\u0000')) p.copy(content = "") else p), dropped))
+      val sanitized = pages.map { p =>
+        p.copy(
+          content = if (p.content.contains('\u0000')) "" else p.content,
+          speakerNotes = Option(p.speakerNotes).filterNot(_.contains('\u0000')).getOrElse(""),
+          speakerNotesJson = Option(p.speakerNotesJson).filterNot(json => json.contains('\u0000') || JsonNullEscape.findFirstIn(json).isDefined).getOrElse(""),
+          slideTitle = Option(p.slideTitle).filterNot(_.contains('\u0000')).getOrElse("")
+        )
+      }
+      Right(ValidPages(sanitized, dropped))
     }
   }
 
@@ -311,7 +322,10 @@ object PresentationInsertPages {
     val inserted = pages.zipWithIndex.map {
       case (vo, i) =>
         PresentationPage(vo.id, insertedAt + i, vo.urls, vo.content, current = navigated && i == 0,
-          width = vo.width, height = vo.height, converted = true, pageToken = vo.pageToken)
+          width = vo.width, height = vo.height, converted = true, pageToken = vo.pageToken,
+          speakerNotes = Option(vo.speakerNotes).getOrElse(""),
+          speakerNotesJson = Option(vo.speakerNotesJson).getOrElse(""),
+          slideTitle = Option(vo.slideTitle).getOrElse(""))
     }
     val newTarget = target.copy(
       pages = (moved ++ inserted).map(p => p.id -> p).toMap,

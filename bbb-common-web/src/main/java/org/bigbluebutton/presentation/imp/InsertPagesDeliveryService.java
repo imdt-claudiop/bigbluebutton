@@ -242,7 +242,7 @@ public class InsertPagesDeliveryService {
             List<BbbCommonEnvCoreMsg> messages = new ArrayList<>();
             for (int i = 0; i < pageIds.size(); i++) {
                 PresentationPageConvertedVO page = MsgBuilder.generatePresentationPage(meetingId, meetingId, targetId,
-                        presBaseUrl, targetDir.getAbsolutePath(), pageIds.get(i), i + 1, pageTokenSecret, false);
+                        presBaseUrl, targetDir.getAbsolutePath(), pageIds.get(i), i + 1, pageTokenSecret, uploadDir.getAbsolutePath());
                 // pres_page.content is text, which cannot hold U+0000.
                 PresentationPageConvertedVO clean = page.copy(page.id(), page.num(), page.urls(),
                         page.content().replace("\u0000", ""), page.current(), page.width(), page.height(), page.pageToken(),
