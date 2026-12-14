@@ -373,8 +373,9 @@ export class LearningDashboard extends MultiUsers {
   }
 
   async talkTime() {
-    // The dashboard backs off after the first unavailable report. Start the
-    // measured interval once it has loaded the moderator's activity row.
+    // App.js schedules the next poll using the failure count from before the
+    // response. After one failure, the next poll schedules a 20 s interval even if it succeeds.
+    // Start measuring once the moderator's activity row is visible.
     const talkTime = await rowFilter(this.dashboardPage, /Moderator/, e.userTalkTimeDashboard);
     await expect(talkTime, 'should load the moderator activity before measuring talk time').toBeVisible({
       timeout: DASHBOARD_UPDATE_TIME,
