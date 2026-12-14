@@ -3,7 +3,7 @@
 One LibreOffice conversion service for Docker Compose, meant to replace the Collabora `office-conversion` service (issue 27119).
 
 - `libreoffice.placeholder.sh`: downloads the pinned TDF debs (amd64 or arm64) and checks their sha256.
-- `image/`: the LibreOffice image (TDF debs, package-host fonts, `fc-cache` at build time, trimmed).
+- `image/`: the LibreOffice image (TDF debs, package-host fonts, `fc-cache` at build time, trimmed to what a headless conversion loads).
 - `service/`: the Go server. HTTP on a Unix socket, one LibreOffice process per document, timeout, cap on simultaneous jobs. Returns a tar with the PDF and, on request, the speaker notes. It also builds the user profile every job starts from.
 - `client/convert-service.sh`: same arguments as `convert-local.sh` (in, out, format, timeout, notes dir).
 - `test/run-conversions.sh`: converts sample documents through the service from a client container.
@@ -22,5 +22,21 @@ The service starts LibreOffice (and the notes interpreter) through itself: `conv
 | Profile settings | Macros off, active content off, links not updated. |
 
 What the kernel cannot enforce is named in the log line each job prints (`landlock abi=N not enforced: ...`) and once at start. With `REQUIRE_LANDLOCK=1` a kernel without Landlock refuses to start jobs.
+
+## Image size
+
+Measured as the sum of the layer tars (`docker image inspect` is not reliable with the containerd snapshotter), compressed with gzip -6 per layer.
+
+| Image | amd64 uncompressed / compressed | arm64 uncompressed / compressed |
+|---|---|---|
+| Service, before the trim | 1023 / 432 MiB | 1060 / 425 MiB |
+| Service, now | 655 / 285 MiB | 686 / 278 MiB |
+| LibreOffice alone, before | 1017 / 429 MiB | 1054 / 423 MiB |
+| LibreOffice alone, now | 648 / 282 MiB | 680 / 276 MiB |
+
+What was removed (checked by tracing the files opened by conversions of every accepted format, with and without notes):
+- `libgl1` and its Mesa/LLVM chain (about 187 MB installed), `libicu74` (LibreOffice ships its own ICU), libxml2, libxslt and the unused X11 libraries (SM, ICE, Xt, Xrandr, dbus-glib).
+- Built-in help, icon themes other than the default, dialog definitions of Writer, Calc, Draw, Math and Base, gallery, templates, wizards, Java and Base drivers, the Calc solver, extension tools and the pip/setuptools parts of the bundled Python.
+- Kept on purpose: Impress dialog definitions (Impress does not start without them) and all fonts.
 
 Not done yet: the escape-test matrix, and comparing with the current Collabora service.
