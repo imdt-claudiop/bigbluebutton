@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -30,12 +31,14 @@ import (
 )
 
 type config struct {
-	socket         string
-	maxConversions int
-	maxBytes       int64
-	programDir     string
-	notesScript    string
-	workDir        string
+	socket          string
+	maxConversions  int
+	maxBytes        int64
+	programDir      string
+	notesScript     string
+	workDir         string
+	profileTemplate string
+	noJail          bool // tests only: run the programs without the jail
 }
 
 func getenv(key, fallback string) string {
@@ -55,12 +58,13 @@ func loadConfig() config {
 		log.Fatalf("MAX_DOCUMENT_MB must be a positive number")
 	}
 	return config{
-		socket:         getenv("SOCKET", "/run/office-conversion/conversion.sock"),
-		maxConversions: max,
-		maxBytes:       maxMB << 20,
-		programDir:     getenv("LIBREOFFICE_PROGRAM_DIR", "/opt/libreoffice26.8/program"),
-		notesScript:    getenv("NOTES_SCRIPT", "/opt/bbb-speaker-notes/speaker-notes.py"),
-		workDir:        getenv("WORK_DIR", "/tmp"),
+		socket:          getenv("SOCKET", "/run/office-conversion/conversion.sock"),
+		maxConversions:  max,
+		maxBytes:        maxMB << 20,
+		programDir:      getenv("LIBREOFFICE_PROGRAM_DIR", "/opt/libreoffice26.8/program"),
+		notesScript:     getenv("NOTES_SCRIPT", "/opt/bbb-speaker-notes/speaker-notes.py"),
+		workDir:         getenv("WORK_DIR", "/tmp"),
+		profileTemplate: getenv("PROFILE_TEMPLATE", "/opt/libreoffice-profile"),
 	}
 }
 
@@ -70,6 +74,9 @@ type server struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "jail" {
+		os.Exit(runJail(os.Args[2:]))
+	}
 	cfg := loadConfig()
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck(cfg))
@@ -87,6 +94,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /", s.convert)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok") })
+	abi := landlockABI()
+	log.Printf("landlock abi %d, not enforced on this kernel: %s", abi, describeMissing(abi))
 	log.Printf("listening on %s, up to %d conversions at once", cfg.socket, cfg.maxConversions)
 	log.Fatal((&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(listener))
 }
@@ -151,7 +160,13 @@ func (s *server) convert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.RemoveAll(job)
+	defer sweepPipes()
 	id := filepath.Base(job)
+	if err := s.prepareProfile(job); err != nil {
+		log.Printf("%s: preparing the profile failed: %v", id, err)
+		http.Error(w, "no job directory", http.StatusInternalServerError)
+		return
+	}
 
 	input := filepath.Join(job, "file")
 	if err := saveBody(input, r.Body, r.ContentLength); err != nil {
@@ -219,6 +234,51 @@ func (s *server) run(job, id, input string, deadline time.Time, withNotes bool, 
 	return s.plainRun(job, id, input, deadline), false
 }
 
+// profile settings for documents nobody vouches for: no macro runs, no active content, and links to
+// other files or sites are not updated. The jail does not rely on these (it also has no network and
+// reads nothing outside LibreOffice and the job), they keep LibreOffice from trying.
+const profileSettings = `<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableActiveContent" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="OfficeBasic" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
+<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="UseOpenCL" oor:op="fuse"><value>false</value></prop></item>
+</oor:items>
+`
+
+// prepareProfile makes the user profile of the job: a copy of the profile LibreOffice made when the
+// image was built (a profile that does not exist yet makes it exit and ask to be started again), with the
+// settings above
+func (s *server) prepareProfile(job string) error {
+	dest := filepath.Join(job, "profile")
+	err := filepath.WalkDir(s.cfg.profileTemplate, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(s.cfg.profileTemplate, path)
+		target := filepath.Join(dest, rel)
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(target, 0o700)
+		case d.Type().IsRegular():
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(target, data, 0o600)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dest, "user", "registrymodifications.xcu"), []byte(profileSettings), 0o600)
+}
+
 func (s *server) soffice(job string, args ...string) []string {
 	return append([]string{
 		"-env:UserInstallation=file://" + filepath.Join(job, "profile"),
@@ -226,8 +286,31 @@ func (s *server) soffice(job string, args ...string) []string {
 	}, args...)
 }
 
-func (s *server) env(job string) []string {
-	return []string{"PATH=/usr/bin:/bin", "HOME=" + job, "TMPDIR=" + job, "XDG_CACHE_HOME=" + filepath.Join(job, "cache")}
+// env is what a program of LibreOffice gets, which the launcher scripts (soffice, python) would set
+func (s *server) env(job, name string) []string {
+	prog := s.cfg.programDir
+	env := []string{
+		"PATH=/usr/bin:/bin", "HOME=" + job, "TMPDIR=" + job, "XDG_CACHE_HOME=" + filepath.Join(job, "cache"),
+		"LIBREOFFICE_INSTALL_DIR=" + filepath.Dir(prog),
+		"UNO_PATH=" + prog, "URE_BOOTSTRAP=vnd.sun.star.pathname:" + filepath.Join(prog, "fundamentalrc"),
+	}
+	switch name {
+	case "soffice.bin":
+		env = append(env, "SAL_ENABLE_FILE_LOCKING=1")
+	case "python.bin":
+		home := prog
+		if m, _ := filepath.Glob(filepath.Join(prog, "python-core-*")); len(m) > 0 {
+			home = m[0]
+		}
+		env = append(env, "PYTHONHOME="+home, "PYTHONDONTWRITEBYTECODE=1",
+			"PYTHONPATH="+strings.Join([]string{prog, filepath.Join(home, "lib"), filepath.Join(home, "lib/lib-dynload"), filepath.Join(home, "lib/site-packages")}, ":"))
+	}
+	for _, k := range []string{"JOB_MEMORY_MB", "JOB_FILE_MB", "JOB_PROCESSES", "REQUIRE_LANDLOCK"} {
+		if v := os.Getenv(k); v != "" {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 // logWriter sends what a command prints to the service log
@@ -242,13 +325,28 @@ func (l logWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// start runs a command in a process group of its own, which is killed as a whole when the context ends
-func (s *server) start(ctx context.Context, job, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout = logWriter{filepath.Base(job) + " " + filepath.Base(name)}
+// start runs a program of LibreOffice inside the jail (this binary again, see jail.go), in a process
+// group of its own that is killed as a whole when the context ends. pipe is the IPC pipe the program
+// may connect to, or "-".
+func (s *server) start(ctx context.Context, job, pipe, name string, args ...string) *exec.Cmd {
+	self, err := os.Executable()
+	if err != nil {
+		self = "/proc/self/exe"
+	}
+	// the CPU the job may use: the time it has left, and a few seconds to start and stop
+	cpu := 10
+	if dl, ok := ctx.Deadline(); ok {
+		cpu = int(time.Until(dl).Seconds()) + 5
+	}
+	prog := filepath.Join(s.cfg.programDir, name)
+	cmd := exec.CommandContext(ctx, self, append([]string{"jail", job, strconv.Itoa(cpu), pipe, prog}, args...)...)
+	if s.cfg.noJail {
+		cmd = exec.CommandContext(ctx, prog, args...)
+	}
+	cmd.Stdout = logWriter{filepath.Base(job) + " " + name}
 	cmd.Stderr = cmd.Stdout
 	cmd.Dir = job
-	cmd.Env = s.env(job)
+	cmd.Env = s.env(job, name)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
@@ -258,34 +356,79 @@ func (s *server) start(ctx context.Context, job, name string, args ...string) *e
 func (s *server) plainRun(job, id, input string, deadline time.Time) string {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	cmd := s.start(ctx, job, filepath.Join(s.cfg.programDir, "soffice"),
-		s.soffice(job, "--convert-to", "pdf", "--outdir", job, input)...)
+	cmd := s.start(ctx, job, "-", "soffice.bin", s.soffice(job, "--convert-to", "pdf", "--outdir", job, input)...)
 	return outcome(ctx, id, cmd.Run())
+}
+
+func pipePath(name string) string {
+	return fmt.Sprintf("%s/OSL_PIPE_%d_%s", pipeDir, os.Getuid(), name)
 }
 
 func (s *server) notesRun(job, id, input string, deadline time.Time, notesDeadline int) string {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	pipe := "bbb-" + id
-	office := s.start(ctx, job, filepath.Join(s.cfg.programDir, "soffice"),
-		s.soffice(job, "--invisible", "--accept=pipe,name="+pipe+";urp;")...)
+	path := pipePath(pipe)
+	office := s.start(ctx, job, "-", "soffice.bin", s.soffice(job, "--invisible", "--accept=pipe,name="+pipe+";urp;")...)
 	if err := office.Start(); err != nil {
 		return outcome(ctx, id, err)
 	}
-	notes := s.start(ctx, job, filepath.Join(s.cfg.programDir, "python"), s.cfg.notesScript, pipe, input, strconv.Itoa(notesDeadline))
-	notes.Env = append(notes.Env, "PYTHONDONTWRITEBYTECODE=1")
-	status := outcome(ctx, id, notes.Run())
-	// the service stops LibreOffice from outside: nothing inside the conversion needs to signal a process
-	_ = syscall.Kill(-office.Process.Pid, syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() { _ = office.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		_ = syscall.Kill(-office.Process.Pid, syscall.SIGKILL)
-		<-done
+	exited := make(chan error, 1)
+	go func() { exited <- office.Wait() }()
+	status, officeDone := "ok", false
+	// the interpreter's jail names the pipe it may connect to, so it can start once the pipe is there
+wait:
+	for {
+		if _, err := os.Stat(path); err == nil {
+			break
+		}
+		select {
+		case err := <-exited:
+			officeDone = true
+			if status = outcome(ctx, id, err); status == "ok" {
+				status = "failed"
+			}
+			break wait
+		case <-ctx.Done():
+			status = "timeout"
+			break wait
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	if status == "ok" {
+		notes := s.start(ctx, job, path, "python.bin", s.cfg.notesScript, pipe, input, strconv.Itoa(notesDeadline))
+		status = outcome(ctx, id, notes.Run())
+	}
+	// the service stops LibreOffice from outside: nothing inside the conversion signals a process
+	if !officeDone {
+		_ = syscall.Kill(-office.Process.Pid, syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			_ = syscall.Kill(-office.Process.Pid, syscall.SIGKILL)
+			<-exited
+		}
 	}
 	return status
+}
+
+// sweepPipes removes the pipes of LibreOffice processes that are gone. LibreOffice makes them in /tmp,
+// where the jail lets it make sockets but not delete files (that would reach other jobs' files).
+func sweepPipes() {
+	listening := map[string]bool{}
+	if data, err := os.ReadFile("/proc/net/unix"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if f := strings.Fields(line); len(f) >= 8 {
+				listening[f[7]] = true
+			}
+		}
+	}
+	files, _ := filepath.Glob(pipePath("*"))
+	for _, f := range files {
+		if st, err := os.Lstat(f); err == nil && st.Mode()&os.ModeSocket != 0 && !listening[f] && time.Since(st.ModTime()) > 5*time.Second {
+			_ = os.Remove(f)
+		}
+	}
 }
 
 func outcome(ctx context.Context, id string, err error) string {
