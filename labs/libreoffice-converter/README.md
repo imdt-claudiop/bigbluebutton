@@ -39,4 +39,25 @@ What was removed (checked by tracing the files opened by conversions of every ac
 - Built-in help, icon themes other than the default, dialog definitions of Writer, Calc, Draw, Math and Base, gallery, templates, wizards, Java and Base drivers, the Calc solver, extension tools and the pip/setuptools parts of the bundled Python.
 - Kept on purpose: Impress dialog definitions (Impress does not start without them) and all fonts.
 
-Not done yet: the escape-test matrix, and comparing with the current Collabora service.
+## Comparison with Collabora and isolation tests
+
+Measured on a corpus of synthetic office documents (pptx, odp, docx, odt, xlsx, ods, rtf, plus heavier variants),
+memory sampled from the container cgroup:
+
+- Light documents: this service converts in 0.4-0.7s using 40-85 MiB; Collabora converts in 0.1-0.6s using about
+  450-480 MiB (its idle floor alone is already around 400 MiB).
+- Heavy documents (300-page docx, 150-slide pptx, 20000-row xlsx): comparable time, 120-300 MiB here against
+  500-740 MiB in Collabora.
+- Output: identical PDF text and page count, except documents whose source does not declare a font (default
+  differs: Liberation here, Carlito in Collabora, different line wrap as a result). Collabora does not produce
+  speaker notes; this service's notes are byte-identical to the current `bbb-soffice` pipeline.
+
+A jailed job cannot read another job's files by path, cannot open a TCP connection (local or to another host),
+cannot signal another job or the service, and cannot reach another job's abstract Unix socket. A macro in a
+document does not run and an external link (image or section, local or remote) is not followed, through the same
+`--convert-to pdf` path a real request takes - true for this service and for Collabora. One kernel-level gap: on
+a kernel older than Landlock ABI 9, a jailed job can still connect to another job's Unix socket by pathname (not
+by abstract name); a newer kernel closes this without any code change.
+
+Not done yet: packaging this for the server (the `bbb-libreoffice` scripts are unchanged), and a deeper
+filesystem-isolation comparison against today's setup.
