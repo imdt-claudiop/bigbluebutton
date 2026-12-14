@@ -373,6 +373,13 @@ export class LearningDashboard extends MultiUsers {
   }
 
   async talkTime() {
+    // The dashboard backs off after the first unavailable report. Start the
+    // measured interval once it has loaded the moderator's activity row.
+    const talkTime = await rowFilter(this.dashboardPage, /Moderator/, e.userTalkTimeDashboard);
+    await expect(talkTime, 'should load the moderator activity before measuring talk time').toBeVisible({
+      timeout: DASHBOARD_UPDATE_TIME,
+    });
+
     await this.modPage.waitAndClick(e.joinAudio);
     await connectMicrophone(this.modPage);
     const unmutedAt = Date.now();
@@ -384,7 +391,6 @@ export class LearningDashboard extends MultiUsers {
     await this.modPage.wasRemoved(e.isTalking, 'should stop showing the moderator talking once muted');
 
     // Talk time is added up when the talking stops; pauses in the speech may leave some of it out.
-    const talkTime = await rowFilter(this.dashboardPage, /Moderator/, e.userTalkTimeDashboard);
     await expect
       .poll(() => cellTimeInSeconds(talkTime), {
         message: 'should count most of the time the moderator spoke',
