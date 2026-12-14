@@ -285,6 +285,12 @@ test.describe.parallel('User', { tag: '@ci' }, () => {
       await timer.timerCountdownForAttendeeTest();
     });
 
+    test('Timer indicator works with Enter and Space', async ({ browser, context, page }, testInfo) => {
+      const timer = new Timer(browser, context);
+      await timer.initPages(page, testInfo);
+      await timer.timerIndicatorKeyboardTest();
+    });
+
     test('Timer music can be muted by each participant', async ({ browser, context, page }, testInfo) => {
       const timer = new Timer(browser, context);
       await timer.initModPage(page, { testInfo, createClientSettingsOverride: TIMER_MUSIC_CLIENT_SETTINGS_OVERRIDE });
