@@ -40,6 +40,22 @@ printf '%s\n' "$IMAGE_NAME" > $DIR/image-name.tmp
 chmod 0644 $DIR/image-name.tmp
 mv -f $DIR/image-name.tmp $DIR/image-name
 
+# A conversion that read the previous name before the line above still runs with it, and needs the rule
+# and the image of that name until it ends. Conversions that start from now on read the new name, which
+# the rule allows. Wait for the ones running now, at most 70 s, before narrowing the rule and removing the
+# old image. The wait never fails the package
+RUNNING=$(pgrep -f '[c]onvert-local.sh' 2> /dev/null || true)
+if [ -n "$RUNNING" ]; then
+	for _ in $(seq 1 70); do
+		ALIVE=
+		for pid in $RUNNING; do
+			[ -d "/proc/$pid" ] && ALIVE=1
+		done
+		[ -z "$ALIVE" ] && break
+		sleep 1
+	done
+fi
+
 if [ -x /usr/share/bbb-libreoffice-conversion/render-sudoers.sh ]; then
 	/usr/share/bbb-libreoffice-conversion/render-sudoers.sh --image "$IMAGE_NAME"
 fi
