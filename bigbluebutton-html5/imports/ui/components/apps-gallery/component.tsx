@@ -1,6 +1,7 @@
 import React, {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,6 +21,7 @@ import PanelHeader from '/imports/ui/components/common/panel-header/component';
 import Icon from '/imports/ui/components/common/icon/component';
 import TooltipContainer from '/imports/ui/components/common/tooltip/container';
 import deviceInfo from '/imports/utils/deviceInfo';
+import KEYS from '/imports/utils/keys';
 
 const intlMessages = defineMessages({
   appsGalleryTitle: {
@@ -102,6 +104,7 @@ const AppsGallery: React.FC<AppsGalleryProps> = ({ registeredApps, pinnedApps })
   const [meetingSettings] = useMeetingSettings();
   const { isMobile } = deviceInfo;
   const scrollBoxRef = useRef<HTMLDivElement>(null);
+  const pendingPinFocus = useRef<string | null>(null);
   const [gridFits, setGridFits] = useState(true);
   const isNarrow = !gridFits;
   const effectiveViewMode = isNarrow ? APPS_GALLERY_VIEW_MODE.LIST : viewMode;
@@ -127,6 +130,19 @@ const AppsGallery: React.FC<AppsGalleryProps> = ({ registeredApps, pinnedApps })
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  // Pinning moves an app between the two lists and remounts it, so put the focus
+  // back on that app's pin once the lists are rendered again.
+  useEffect(() => {
+    const appKey = pendingPinFocus.current;
+    if (!appKey) return;
+    pendingPinFocus.current = null;
+    Array.from(scrollBoxRef.current?.querySelectorAll<HTMLElement>('[data-pin-app]') ?? [])
+      .find((pin) => pin.dataset.pinApp === appKey)?.focus();
+  }, [pinnedApps]);
+  const rememberPinFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const pin = (e.target as HTMLElement).dataset?.pinApp;
+    if (pin && !e.repeat && (e.key === KEYS.ENTER || e.key === KEYS.SPACE)) pendingPinFocus.current = pin;
+  };
   const shouldAddIsNewLabel = useCallback((id: string) => appsToLabelAsNew.includes(id), [appsToLabelAsNew]);
 
   const pinTooltip = intl.formatMessage(intlMessages.pinTooltip);
@@ -263,7 +279,7 @@ const AppsGallery: React.FC<AppsGalleryProps> = ({ registeredApps, pinnedApps })
           </Styled.ViewToggleWrapper>
         )}
       </Styled.DescWrapper>
-      <Styled.Wrapper ref={scrollBoxRef} id="scroll-box">
+      <Styled.Wrapper ref={scrollBoxRef} id="scroll-box" onKeyDownCapture={rememberPinFocus}>
         {renderedPinnedApps.length > 0 && (
           effectiveViewMode === APPS_GALLERY_VIEW_MODE.GRID
             ? (

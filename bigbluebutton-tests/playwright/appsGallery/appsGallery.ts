@@ -52,19 +52,37 @@ export class AppsGallery extends PresentationArea {
     await expect(timerPinToggle, 'should show the timer as pinned').toHaveAttribute('aria-pressed', 'true');
     await this.modPage.hasElement(e.timerStopwatchFeature, 'should show the pinned timer in the sidebar');
 
-    await timerPinToggle.click();
+    await timerPinToggle.focus();
+    await this.modPage.page.keyboard.press('Enter');
+    await expect(timerPinToggle, 'should keep the focus on the timer pin when unpinning').toBeFocused();
     await expect(timerPinToggle, 'should show the timer as unpinned').toHaveAttribute('aria-pressed', 'false');
     await expect(timerPinToggle, 'should name the timer pin toggle').toHaveAttribute('aria-label', `Pin ${e.timerApp}`);
     await this.modPage.wasRemoved(e.timerStopwatchFeature, 'should remove the timer button from the sidebar');
     await this.modPage.hasText(e.pinnedAppsCounter, '2 out of 3 pinned apps', 'should count one pinned app less');
     await this.hasGalleryApps(APP_NAMES, 'should keep the unpinned timer in the gallery');
 
-    await timerPinToggle.click();
+    await this.modPage.page.keyboard.press('Space');
+    await expect(timerPinToggle, 'should keep the focus on the timer pin when pinning').toBeFocused();
     await expect(timerPinToggle, 'should show the timer as pinned again').toHaveAttribute('aria-pressed', 'true');
     await expect(timerPinToggle, 'should keep the same accessible name when pressed').toHaveAttribute(
       'aria-label',
       `Pin ${e.timerApp}`,
     );
+    // down() again before up() sends keydown with repeat=true, which simulates the auto-repeat of a held key
+    await this.modPage.page.keyboard.down('Enter');
+    await expect(timerPinToggle, 'should unpin the timer on the first Enter keydown').toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await this.modPage.page.keyboard.down('Enter');
+    await this.modPage.page.keyboard.up('Enter');
+    await expect(timerPinToggle, 'should not toggle the pin again while Enter is held').toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(timerPinToggle, 'should keep the focus on the pin while Enter is held').toBeFocused();
+    await this.modPage.page.keyboard.press('Space');
+    await expect(timerPinToggle, 'should pin the timer again').toHaveAttribute('aria-pressed', 'true');
     await this.modPage.dragResizeHandle(e.resizeSidebarContentMain, 500);
     await this.modPage.page.getByRole('button', { name: 'Grid view' }).click();
     await expect(this.pinToggle(e.timerApp), 'should name the timer pin toggle in grid view').toHaveAttribute(

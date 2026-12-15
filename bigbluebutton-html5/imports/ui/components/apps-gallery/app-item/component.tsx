@@ -93,6 +93,8 @@ const AppItem: React.FC<AppItemProps> = ({
   const handlePinKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === KEYS.ENTER || e.key === KEYS.SPACE) {
       e.preventDefault();
+      // a held key repeats keydown; it must toggle once
+      if (e.repeat) return;
       togglePinApp(e);
     }
   }, [togglePinApp]);
@@ -126,6 +128,7 @@ const AppItem: React.FC<AppItemProps> = ({
             onClick={togglePinApp}
             onKeyDown={handlePinKeyDown}
             tabIndex={0}
+            data-pin-app={appKey}
             pinned={isPinned}
           >
             <Icon iconName={isPinned ? 'pin-video_on' : 'pin-video_off'} />
@@ -165,6 +168,7 @@ const AppItem: React.FC<AppItemProps> = ({
           onClick={togglePinApp}
           onKeyDown={handlePinKeyDown}
           tabIndex={0}
+          data-pin-app={appKey}
           pinned={isPinned}
         >
           <Icon iconName={isPinned ? 'pin-video_on' : 'pin-video_off'} />
