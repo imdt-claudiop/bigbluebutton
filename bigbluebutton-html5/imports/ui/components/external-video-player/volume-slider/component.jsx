@@ -1,4 +1,5 @@
 import React, { Component } from 'react';
+import { injectIntl } from 'react-intl';
 import Styled from './styles';
 
 class VolumeSlider extends Component {
@@ -61,6 +62,7 @@ class VolumeSlider extends Component {
   render() {
     const { muted, volume } = this.state;
     const {
+      intl,
       hideVolume,
       muteLabel,
       unmuteLabel,
@@ -88,6 +90,7 @@ class VolumeSlider extends Component {
         </Styled.Volume>
         <Styled.VolumeSlider
           aria-label={volumeLabel}
+          aria-valuetext={intl.formatNumber(muted ? 0 : volume, { style: 'percent' })}
           data-test={volumeSliderDataTest}
           type="range"
           min={0}
@@ -101,4 +104,4 @@ class VolumeSlider extends Component {
   }
 }
 
-export default VolumeSlider;
+export default injectIntl(VolumeSlider);

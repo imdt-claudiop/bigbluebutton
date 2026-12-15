@@ -409,6 +409,10 @@ export class ScreenShare extends MultiUsers {
 
     await setVolumeSlider(viewer, 0.3);
     await expectViewerVolume(viewer, bridge, 0.3, 'after dragging the slider to 30%');
+    await expect(viewer.page.locator(e.volumeSlider), 'should announce the volume as a percentage').toHaveAttribute(
+      'aria-valuetext',
+      '30%',
+    );
 
     await showVolumeToolbar(viewer);
     await viewer.waitAndClick(e.volumeSliderToggle);

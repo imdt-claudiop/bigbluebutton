@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect } from 'react';
+import { useIntl } from 'react-intl';
 import Styled from './styles';
 
 interface VolumeSlideProps {
@@ -22,6 +23,7 @@ const VolumeSlide = React.forwardRef<HTMLInputElement, VolumeSlideProps>(({
   unmuteLabel,
   volumeLabel,
 }, ref) => {
+  const intl = useIntl();
   const [volumeState, setVolume] = React.useState(volume);
   const [mutedState, setMuted] = React.useState(muted);
 
@@ -95,6 +97,7 @@ const VolumeSlide = React.forwardRef<HTMLInputElement, VolumeSlideProps>(({
       <Styled.VolumeSlider
         ref={ref}
         aria-label={volumeLabel}
+        aria-valuetext={intl.formatNumber(mutedState ? 0 : volumeState, { style: 'percent' })}
         data-test="externalVideoVolumeSlider"
         type="range"
         min={0}

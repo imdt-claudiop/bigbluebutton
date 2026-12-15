@@ -318,6 +318,10 @@ export class Presentation extends MultiUsers {
     await userPage.press('ArrowDown');
     await expect(volumeSlider, 'ArrowDown on the player should move focus to the volume slider').toBeFocused();
     await expect(volumeSlider, 'the volume slider should be visible while it has focus').toBeVisible();
+    await expect(volumeSlider, 'should announce the volume as a percentage').toHaveAttribute(
+      'aria-valuetext',
+      /^\d+%$/,
+    );
 
     await userPage.press('Shift+Tab');
     await expect(muteButton, 'Shift+Tab from the volume slider should focus the mute button').toBeFocused();
