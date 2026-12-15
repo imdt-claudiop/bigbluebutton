@@ -1,4 +1,4 @@
-
+#!/bin/bash
 # $1 is "remove" or "purge" on removal and "upgrade" while a new version replaces this one
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
 	if [ -r /usr/share/bbb-libreoffice-image/image-name ] && which docker > /dev/null; then
