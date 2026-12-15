@@ -22,8 +22,11 @@ done
 # an upgrade the new file is unpacked while a conversion of the old script can still be running, and
 # without the old rules sudo refuses it. They allow only what was allowed before the upgrade, and
 # render-sudoers.sh drops them when the postinst of either package writes the file again, narrowed to
-# the one image in use. Shipped (not only written by the postinst) so that unpacking this package, or an
-# image package with the same tag, does not leave a moment where the rule and the script disagree
+# the one image in use. That leaves one instant of the upgrade where a conversion of the old script that
+# started before the unpack and has not asked sudo yet can still be refused (the cause is not proven;
+# measured: none in 120 conversions in one upgrade test, 1 in 120 in another). The file is shipped,
+# and not only written by the postinst, so that unpacking this package, or an
+# image package with the same tag does not leave a moment where the rule and the script disagree
 REF=$(head -n 1 docker/Dockerfile | cut -d ' ' -f 2)
 IMAGE_NAME="bbb-soffice:$(echo "${REF%@*}" | cut -d : -f 2)"
 if [ $DISTRO != "amzn2" ]; then 
