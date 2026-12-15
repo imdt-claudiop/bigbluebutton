@@ -280,7 +280,7 @@ ii  bbb-graphql-server                   2:4.0.0+20261015T120000-git.7b218315e7 
 ii  bbb-html5                            2:4.0.0+20261015T120000-git.7b218315e7 amd64        The HTML5 components for BigBlueButton
 ii  bbb-learning-dashboard               2:4.0.0+20261015T120000-git.7b218315e7 amd64        BigBlueButton bbb-learning-dashboard
 ii  bbb-libreoffice-docker               2:4.0.0+20261015T120000-git.7b218315e7 amd64        BigBlueButton setup for LibreOffice running in docker
-ii  bbb-libreoffice-image                2:26.8.3.1-bbb.20261120120000          amd64        Docker image of the LibreOffice used to convert presentations (BigBlueButton)
+ii  bbb-libreoffice-image                2:26.8.3.1-bbb.1                         amd64        Docker image of the LibreOffice used to convert presentations (BigBlueButton)
 ii  bbb-livekit                          2:4.0.0+20261015T120000-git.7b218315e7 amd64        BigBlueButton build of LiveKit Server
 ii  bbb-mkclean                          2:4.0.0+20261015T120000-git.7b218315e7 amd64        Clean and optimize Matroska and WebM files
 ii  bbb-playback                         2:4.0.0+20261015T120000-git.7b218315e7 amd64        Player for BigBlueButton presentation format recordings

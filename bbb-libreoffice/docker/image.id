@@ -2,7 +2,12 @@
 # The build of the bbb-libreoffice-image package refuses a saved image with any other id, so one
 # package version cannot carry two different contents.
 #
-# When the FROM line changes (a dependabot bump included), regenerate the last line:
+# The package version is <LibreOffice version of the image tag>-bbb.<build>, with the build number on
+# the "build=" line below, the way the Hasura fork is versioned (v2.50.7-bbb.6). Raise it by one when the
+# FROM line changes but the LibreOffice version of the tag does not, and start again at 1 when it does.
+#
+# When the FROM line changes (a dependabot bump included), regenerate the id line:
 #   docker pull <the new FROM reference, without "FROM ">
 #   docker save <the same reference> | tar -xOf - manifest.json | jq -r '.[0].Config' | sed 's|.*/||; s|\.json$||; s|^|sha256:|'
 sha256:eb1131cb91950ac9c36dc50b532a3ade883a22b54cd126599387b4962116a375
+build=1
