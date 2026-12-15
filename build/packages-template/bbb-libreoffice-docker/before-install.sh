@@ -1,4 +1,4 @@
-
+#!/bin/bash -e
 # Unpacking this package replaces /etc/sudoers.d/zzz-bbb-docker-libreoffice with the file it ships, and
 # apt unpacks it long before bbb-libreoffice-image is configured. Until that postinst has written the
 # new name to image-name, convert-local.sh still runs the image named there, and only the rules that
