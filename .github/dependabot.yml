@@ -14,6 +14,8 @@ updates:
       - /bbb-graphql-server
       - /bbb-learning-dashboard
       - /bbb-libreoffice/docker
+      - /bbb-libreoffice/image
+      - /bbb-libreoffice/service
       - /bbb-shared-notes-server
       - /bigbluebutton-html5
       - /bigbluebutton-web
