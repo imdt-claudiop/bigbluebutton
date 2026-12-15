@@ -169,7 +169,13 @@ const UserNameWithSubs: React.FC<UserNameWithSubsProps> = ({
     elements.forEach((element, index) => {
       modifiedElements.push(element);
       if (index !== elements.length - 1) {
-        modifiedElements.push(<span key={uniqueId('separator-')}> | </span>);
+        modifiedElements.push(
+          <span key={uniqueId('separator-')}>
+            {' '}
+            <span aria-hidden="true">|</span>
+            {' '}
+          </span>,
+        );
       }
     });
     return modifiedElements;

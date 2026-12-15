@@ -44,6 +44,10 @@ test(
     await expect(rows.filter({ hasText: 'Listening participant' })).toHaveAccessibleName(
       'Listening participant, listen only',
     );
+    await expect(
+      participantList.locator('span:text-is("|"):not([aria-hidden="true"])'),
+      'should hide the separators between the participant details from screen readers',
+    ).toHaveCount(0);
     await testInfo.attach('participant-list-aria', {
       body: await participantList.ariaSnapshot(),
       contentType: 'text/plain',
@@ -60,5 +64,13 @@ test(
 
     await session.userPage.leaveAudio();
     await expect(rows.filter({ hasText: 'Muted participant' })).toHaveAccessibleName('Muted participant');
+
+    // a row without audio is named through its own labels, which must read as separate words
+    await session.modPage.leaveAudio();
+    const ownRow = rows.and(page.locator(e.currentUser));
+    await expect(ownRow, 'should read the labels of a row without audio as separate words').toHaveAccessibleName(
+      /Presenter[ ,]+Moderator/,
+    );
+    await expect(ownRow).not.toHaveAccessibleName(/\|/);
   },
 );

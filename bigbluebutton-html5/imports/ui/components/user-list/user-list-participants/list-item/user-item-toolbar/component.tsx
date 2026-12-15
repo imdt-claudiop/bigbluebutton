@@ -145,7 +145,7 @@ const UserItemToolbar: React.FC<UserItemToolbarProps> = ({
       ].filter((action) => action.allowed);
       return (
         <>
-          {addSeparator && <Styled.Pipe key={uniqueId('separator-toolbar')}> | </Styled.Pipe>}
+          {addSeparator && <Styled.Pipe key={uniqueId('separator-toolbar')} aria-hidden="true"> | </Styled.Pipe>}
           <BBBMenu
             trigger={
               (
