@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { render, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import { INITIAL_INPUT_STATE } from '../initState';
 import { LAYOUT_TYPE, DEVICE_TYPE } from '../enums';
 
@@ -12,11 +12,23 @@ const state = vi.hoisted(() => ({
   presenter: false,
   waitLayout: false,
   storedDock: undefined as undefined | { width: number; height: number },
+  listeners: new Set<() => void>(),
 }));
 
+const subscribeLayout = (cb: () => void) => {
+  state.listeners.add(cb);
+  return () => state.listeners.delete(cb);
+};
+
 vi.mock('../context', () => ({
-  layoutSelect: (selector: (s: unknown) => unknown) => selector(state.current),
-  layoutSelectInput: (selector: (s: unknown) => unknown) => selector((state.current as { input: unknown }).input),
+  layoutSelect: (selector: (s: unknown) => unknown) => useSyncExternalStore(
+    subscribeLayout,
+    () => selector(state.current),
+  ),
+  layoutSelectInput: (selector: (s: unknown) => unknown) => useSyncExternalStore(
+    subscribeLayout,
+    () => selector((state.current as { input: unknown }).input),
+  ),
 }));
 vi.mock('../utils', () => ({
   getWaitLayout: () => state.waitLayout,
@@ -34,7 +46,11 @@ vi.mock('/imports/ui/core/hooks/useCurrentUser', () => ({
 // eslint-disable-next-line import/first
 import useLayoutShell from './useLayoutShell';
 // eslint-disable-next-line import/first
-import { LayoutShellContext, useMediaBoxCollapse, useShellState } from './context';
+import LayoutShell from './LayoutShell';
+// eslint-disable-next-line import/first
+import {
+  LayoutShellContext, MediaBoxCollapseContext, useMediaBoxCollapse, useShellState,
+} from './context';
 
 const setLayout = (overrides: { input?: Record<string, unknown>; layout?: Record<string, unknown> } = {}) => {
   state.current = {
@@ -124,10 +140,117 @@ describe('shell context', () => {
   it('hands the regions what #layout carries', () => {
     const Probe = () => <span data-collapse={useMediaBoxCollapse()} />;
     const { container } = render(
-      <LayoutShellContext.Provider value={{ attributes: { 'data-media-box': 'zero' }, style: {} }}>
+      <MediaBoxCollapseContext.Provider value="zero">
         <Probe />
-      </LayoutShellContext.Provider>,
+      </MediaBoxCollapseContext.Provider>,
     );
     expect(container.querySelector('span')?.getAttribute('data-collapse')).toBe('zero');
+
+    const ShellProbe = () => <span data-layout-state={useShellState()?.layoutType ?? 'none'} />;
+    const { container: shellContainer } = render(
+      <LayoutShellContext.Provider
+        value={{
+          attributes: {},
+          style: {},
+          state: { layoutType: LAYOUT_TYPE.UNIFIED_LAYOUT } as never,
+        }}
+      >
+        <ShellProbe />
+      </LayoutShellContext.Provider>,
+    );
+    expect(shellContainer.querySelector('span')?.getAttribute('data-layout-state')).toBe(LAYOUT_TYPE.UNIFIED_LAYOUT);
+  });
+
+  it('skips re-rendering useMediaBoxCollapse consumers when unrelated shell attributes change', () => {
+    setLayout({
+      input: {
+        sidebarContent: { ...INITIAL_INPUT_STATE.sidebarContent, isOpen: false },
+      },
+    });
+    let renders = 0;
+    const Probe = () => {
+      renders += 1;
+      return <span data-collapse={useMediaBoxCollapse()} />;
+    };
+    const stableProbe = <Probe />;
+    const { container } = render(
+      <LayoutShell>
+        {stableProbe}
+      </LayoutShell>,
+    );
+    expect(renders).toBe(1);
+    expect(container.querySelector('span')?.getAttribute('data-collapse')).toBe('none');
+
+    act(() => {
+      setLayout({
+        input: {
+          sidebarContent: { ...INITIAL_INPUT_STATE.sidebarContent, isOpen: true },
+        },
+      });
+      state.listeners.forEach((cb) => cb());
+    });
+    expect(renders).toBe(1);
+
+    act(() => {
+      setLayout({
+        layout: { deviceType: DEVICE_TYPE.MOBILE },
+        input: {
+          sidebarContent: { ...INITIAL_INPUT_STATE.sidebarContent, isOpen: true },
+        },
+      });
+      state.listeners.forEach((cb) => cb());
+    });
+    expect(renders).toBe(2);
+    expect(container.querySelector('span')?.getAttribute('data-collapse')).toBe('zero');
+  });
+});
+
+describe('LayoutShell', () => {
+  beforeEach(() => {
+    state.presenter = false;
+    state.waitLayout = false;
+    state.storedDock = undefined;
+    setLayout({
+      input: {
+        sidebarContent: { ...INITIAL_INPUT_STATE.sidebarContent, isOpen: false },
+      },
+    });
+  });
+
+  it('updates #layout attributes without re-rendering children passed from the parent', () => {
+    let childRenders = 0;
+    let beforeRenders = 0;
+    const Child = () => {
+      childRenders += 1;
+      return <div data-test="shell-child" />;
+    };
+    const Before = () => {
+      beforeRenders += 1;
+      return <div data-test="shell-before" />;
+    };
+
+    const { container } = render(
+      <LayoutShell beforeLayout={<Before />}>
+        <Child />
+      </LayoutShell>,
+    );
+
+    const layout = container.querySelector('#layout');
+    expect(layout?.hasAttribute('data-content-open')).toBe(false);
+    expect(childRenders).toBe(1);
+    expect(beforeRenders).toBe(1);
+
+    act(() => {
+      setLayout({
+        input: {
+          sidebarContent: { ...INITIAL_INPUT_STATE.sidebarContent, isOpen: true },
+        },
+      });
+      state.listeners.forEach((cb) => cb());
+    });
+
+    expect(layout?.hasAttribute('data-content-open')).toBe(true);
+    expect(childRenders).toBe(1);
+    expect(beforeRenders).toBe(1);
   });
 });

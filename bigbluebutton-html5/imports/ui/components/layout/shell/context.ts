@@ -6,12 +6,16 @@ import type { MediaBoxCollapse } from './selectors';
 export const LayoutShellContext = createContext<ShellOutput>({ attributes: {}, style: {} });
 
 /**
+ * Isolated context for `data-media-box` so consumers of `useMediaBoxCollapse` only re-render when
+ * collapse state changes rather than on every layout shell attribute or CSS variable update.
+ */
+export const MediaBoxCollapseContext = createContext<MediaBoxCollapse>('none');
+
+/**
  * Whether the media box has an area (selectors.ts mediaBoxCollapse). The presentation unmounts and the
  * other media regions hide on 'zero', as they did when the engine gave them no width or height.
  */
-export const useMediaBoxCollapse = (): MediaBoxCollapse => (
-  useContext(LayoutShellContext).attributes['data-media-box'] ?? 'none'
-) as MediaBoxCollapse;
+export const useMediaBoxCollapse = (): MediaBoxCollapse => useContext(MediaBoxCollapseContext);
 
 /** The layout state the shell derived #layout from; undefined outside the app (unit tests). */
 export const useShellState = (): ShellState | undefined => useContext(LayoutShellContext).state;
