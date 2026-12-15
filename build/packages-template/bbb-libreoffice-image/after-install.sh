@@ -33,12 +33,26 @@ printf '%s\n' "$IMAGE_NAME" > $DIR/image-name.tmp
 chmod 0644 $DIR/image-name.tmp
 mv -f $DIR/image-name.tmp $DIR/image-name
 
+# Removes an image by name, never by id: the new image can share the id. A conversion that started
+# before the switch can still be running on the old image, and the classic Docker image store then
+# refuses with "container ... is using its referenced image". The scripts and the rule already point
+# at the new image, so those containers end by themselves within the conversion timeout: wait for
+# them, at most 70 s, and retry once. A failure never fails the package
+remove_image() {
+	docker image rm "$1" > /dev/null 2>&1 && return 0
+	for _ in $(seq 1 70); do
+		[ -z "$(docker ps -aq --filter "ancestor=$1" 2> /dev/null)" ] && break
+		sleep 1
+	done
+	docker image rm "$1" > /dev/null 2>&1 || true
+}
+
 # The image the layout before this package built under the name bbb-soffice is named by no rule
-# and no script now. Only that name is removed, never an image id: the new image can share it
-docker image rm bbb-soffice > /dev/null 2>&1 || true
+# and no script now
+remove_image bbb-soffice
 # Same for the image of the previous version of this package
 if [ -n "$OLD_NAME" ] && [ "$OLD_NAME" != "$IMAGE_NAME" ]; then
-	docker image rm "$OLD_NAME" > /dev/null 2>&1 || true
+	remove_image "$OLD_NAME"
 fi
 
 exit 0
