@@ -17,8 +17,10 @@ done
 
 # The rule for the image of this build and for the name bbb-soffice, which convert-local.sh uses
 # until bbb-libreoffice-image has loaded its image. render-sudoers.sh later narrows it to the one
-# image in use. Shipped (not only written by the postinst) so that no unpack, of this package or of
-# the image package, leaves a moment where the rule and convert-local.sh disagree about the name
+# image in use. Shipped (not only written by the postinst) so that unpacking this package, or an
+# image package with the same tag, does not leave a moment where the rule and convert-local.sh
+# disagree about the name; an upgrade that changes the tag of the image has such a moment, until
+# the postinst of the image package has run
 REF=$(head -n 1 docker/Dockerfile | cut -d ' ' -f 2)
 IMAGE_NAME="bbb-soffice:$(echo "${REF%@*}" | cut -d : -f 2)"
 if [ $DISTRO != "amzn2" ]; then 
