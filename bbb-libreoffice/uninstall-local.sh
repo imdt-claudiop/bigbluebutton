@@ -7,11 +7,16 @@ if [ "$EUID" -ne 0 ]; then
 fi;
 
 
-IMAGE_CHECK=`docker image inspect bbb-soffice 2>&1 > /dev/null && echo 1 || echo 0`
+IMAGE_NAME=bbb-soffice
+if [ -r /usr/share/bbb-libreoffice-image/image-name ]; then
+	IMAGE_NAME="$(head -n 1 /usr/share/bbb-libreoffice-image/image-name)"
+fi
+IMAGE_CHECK=`docker image inspect "$IMAGE_NAME" 2>&1 > /dev/null && echo 1 || echo 0`
 if [ "$IMAGE_CHECK"  = "1" ]; then
 	echo "Removing image"
-	docker image rm bbb-soffice
+	docker image rm "$IMAGE_NAME"
 fi
+rm -rf /usr/share/bbb-libreoffice-image
 
 FOLDER_CHECK=`[ -d /usr/share/bbb-libreoffice-conversion/ ] && echo 1 || echo 0`
 if [ "$FOLDER_CHECK" = "1" ]; then

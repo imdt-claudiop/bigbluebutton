@@ -11,7 +11,9 @@ prefixes=(
   bigbluebutton-web/
   build/packages-template/bbb-web/
   build/packages-template/bbb-libreoffice-docker/
+  build/packages-template/bbb-libreoffice-image/
   bbb-libreoffice/
+  bbb-libreoffice-image/
   bigbluebutton-config/slides/
   akka-bbb-apps/src/main/scala/org/bigbluebutton/core/apps/presentationpod/
   akka-bbb-apps/src/main/scala/org/bigbluebutton/core/apps/presentation/

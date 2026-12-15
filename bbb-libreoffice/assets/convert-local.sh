@@ -5,7 +5,7 @@ PATH="/bin/:/usr/bin/"
 # Seconds since the script started; bbb-web kills it when the timeout (param 4) runs out
 SECONDS=0
 
-# Conversion of office files to Pdf using local docker bbb-soffice
+# Conversion of office files to Pdf using the local docker image of bbb-libreoffice-image
 
 # This script receives three params
 # Param 1: Input office file path (e.g. "/tmp/test.odt")
@@ -28,6 +28,31 @@ elif (( $# == 1 )); then
 	exit 1
 fi;
 
+
+#The image to run: bbb-libreoffice-image writes its name once the image is loaded. Without that
+#file (an upgrade from the layout where bbb-libreoffice-docker built the image) it is bbb-soffice
+imageName=bbb-soffice
+if [ -r /usr/share/bbb-libreoffice-image/image-name ]
+then
+	imageName="$(head -n 1 /usr/share/bbb-libreoffice-image/image-name)"
+fi
+imageTar=/usr/share/bbb-libreoffice-image/bbb-soffice.tar
+
+#Runs the container, which is never pulled from a registry. When Docker no longer has the image
+#(docker image prune -a, #19007) docker run exits with 125: the image is loaded again from the
+#file the package left and the container runs once more
+dockerRun()
+{
+	local rc=0
+	sudo /usr/bin/docker run "$@" || rc=$?
+	if (( rc == 125 )) && [ -f "$imageTar" ]
+	then
+		sudo /usr/bin/docker load -i "$imageTar" > /dev/null || return $?
+		rc=0
+		sudo /usr/bin/docker run "$@" || rc=$?
+	fi
+	return $rc
+}
 
 #Create tmp dir for conversion
 mkdir -p "/tmp/bbb-soffice-$(whoami)/"
@@ -67,7 +92,7 @@ then
 	notesDeadlineSecs=$(( timeoutSecs / 2 ))
 	notesRun=1
 	#A failure here falls back to the plain conversion below
-	(( notesTimeoutSecs > 0 )) && sudo /usr/bin/docker run --rm --memory=1g --memory-swap=1g --network none --env="HOME=/tmp/" -w /tmp/ --user=$(printf %05d `id -u`) -v "$tempDir/":/data/ -v /usr/share/fonts/:/usr/share/fonts/:ro -v /usr/share/fontconfig/:/usr/share/fontconfig/:ro -v /etc/fonts/:/etc/fonts/:ro -v /var/cache/fontconfig/:/var/cache/fontconfig/:ro -v /usr/share/bbb-libreoffice/speaker-notes/:/opt/bbb-speaker-notes/:ro --rm bbb-soffice sh -c "timeout $(printf %03d $notesTimeoutSecs)s /bin/sh /opt/bbb-speaker-notes/convert-with-speaker-notes.sh $(printf %03d $notesDeadlineSecs)" || true
+	(( notesTimeoutSecs > 0 )) && dockerRun --rm --pull=never --memory=1g --memory-swap=1g --network none --env="HOME=/tmp/" -w /tmp/ --user=$(printf %05d `id -u`) -v "$tempDir/":/data/ -v /usr/share/fonts/:/usr/share/fonts/:ro -v /usr/share/fontconfig/:/usr/share/fontconfig/:ro -v /etc/fonts/:/etc/fonts/:ro -v /var/cache/fontconfig/:/var/cache/fontconfig/:ro -v /usr/share/bbb-libreoffice/speaker-notes/:/opt/bbb-speaker-notes/:ro --rm "$imageName" sh -c "timeout $(printf %03d $notesTimeoutSecs)s /bin/sh /opt/bbb-speaker-notes/convert-with-speaker-notes.sh $(printf %03d $notesDeadlineSecs)" || true
 	plainTimeoutSecs=$(( timeoutSecs - SECONDS - 2 ))
 fi
 #The PDF of the notes run is used whenever it was written, even if reading the notes failed
@@ -81,7 +106,7 @@ then
 		echo "Not enough time left for the plain conversion"
 		exit 1
 	fi
-	sudo /usr/bin/docker run --rm --memory=1g --memory-swap=1g --network none --env="HOME=/tmp/" -w /tmp/ --user=$(printf %05d `id -u`) -v "$tempDir/":/data/ -v /usr/share/fonts/:/usr/share/fonts/:ro -v /usr/share/fontconfig/:/usr/share/fontconfig/:ro -v /etc/fonts/:/etc/fonts/:ro -v /var/cache/fontconfig/:/var/cache/fontconfig/:ro --rm bbb-soffice sh -c "timeout $(printf %03d $plainTimeoutSecs)s /usr/bin/soffice -env:UserInstallation=file:///tmp/ $convertToParam --outdir /data /data/file"
+	dockerRun --rm --pull=never --memory=1g --memory-swap=1g --network none --env="HOME=/tmp/" -w /tmp/ --user=$(printf %05d `id -u`) -v "$tempDir/":/data/ -v /usr/share/fonts/:/usr/share/fonts/:ro -v /usr/share/fontconfig/:/usr/share/fontconfig/:ro -v /etc/fonts/:/etc/fonts/:ro -v /var/cache/fontconfig/:/var/cache/fontconfig/:ro --rm "$imageName" sh -c "timeout $(printf %03d $plainTimeoutSecs)s /usr/bin/soffice -env:UserInstallation=file:///tmp/ $convertToParam --outdir /data /data/file"
 fi
 cp "$tempDir/file.$convertTo" "${dest}"
 #Notes are copied only when every slide was saved; a failure here keeps the PDF

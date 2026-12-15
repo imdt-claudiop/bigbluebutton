@@ -415,6 +415,14 @@ Added in BigBlueButton 4.0.8 and off by default. In a meeting created with `extr
 
 The `create` parameter takes its default from the new bbb-web property of the same name (`false`), which can be overridden in `/etc/bigbluebutton/bbb-web.properties`, and breakout rooms inherit the value of their parent meeting. The notes are saved by the default local conversion (`convert-local.sh`) only, and they never hold back the slides: when they cannot be read, or reading them takes longer than half of `officeToPdfConversionTimeout`, the presentation is converted without them. In a meeting with extraction on, bbb-web calls the conversion script (`presOfficeConversionExec`) with a fifth argument for these file types, the directory to save the notes in. A script that only creates the PDF, such as `convert-remote.sh`, ignores it; if you use a conversion script of your own, make sure it accepts the extra argument. See [Enable the extraction of presentation speaker notes](/administration/customize#enable-the-extraction-of-presentation-speaker-notes).
 
+#### LibreOffice image delivered in a package
+
+The Docker image LibreOffice runs in to convert uploaded documents now comes in the new package `bbb-libreoffice-image` (about 430 MB), instead of being built from Docker Hub when `bbb-libreoffice-docker` is installed. A server no longer needs access to Docker Hub to install or upgrade, and when Docker no longer has the image (for example after `docker image prune -a`), the next conversion loads it again from the file the package carries instead of failing.
+
+- `bbb-libreoffice-docker` depends on `bbb-libreoffice-image`, and the `bigbluebutton` package pins it like the others. Use `apt full-upgrade` (or `dist-upgrade`): `apt upgrade` never installs a new package and, because the `bigbluebutton` package depends on the exact version of every BigBlueButton package, it holds back the whole BigBlueButton upgrade.
+- On upgrade, the image is loaded under the name `bbb-soffice:<version>` and the `bbb-soffice` image that earlier versions built is removed. `/etc/sudoers.d/zzz-bbb-docker-libreoffice` is written again, with the exact name of that image (it has no wildcard for the image), each time either package is installed or upgraded, so keep local changes to it elsewhere.
+- `/usr/share/bbb-libreoffice/docker/Dockerfile` is no longer installed.
+
 #### New administration tool: bbbctl
 
 The `bbb-config` package now ships [bbbctl](https://github.com/defnull/bbbctl) (v0.5.1), a community-maintained command-line tool by [@defnull](https://github.com/defnull) for interacting with a BigBlueButton server from the shell. Installed as `/usr/bin/bbbctl`, it talks to the server's own API and lets administrators list, inspect, and end meetings and work with recordings without crafting signed API calls by hand. Thank you for developing it, defnull!

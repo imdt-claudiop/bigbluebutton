@@ -280,6 +280,7 @@ ii  bbb-graphql-server                   2:4.0.0+20261015T120000-git.7b218315e7 
 ii  bbb-html5                            2:4.0.0+20261015T120000-git.7b218315e7 amd64        The HTML5 components for BigBlueButton
 ii  bbb-learning-dashboard               2:4.0.0+20261015T120000-git.7b218315e7 amd64        BigBlueButton bbb-learning-dashboard
 ii  bbb-libreoffice-docker               2:4.0.0+20261015T120000-git.7b218315e7 amd64        BigBlueButton setup for LibreOffice running in docker
+ii  bbb-libreoffice-image                2:26.8.3.1-bbb.20261120120000          amd64        Docker image of the LibreOffice used to convert presentations (BigBlueButton)
 ii  bbb-livekit                          2:4.0.0+20261015T120000-git.7b218315e7 amd64        BigBlueButton build of LiveKit Server
 ii  bbb-mkclean                          2:4.0.0+20261015T120000-git.7b218315e7 amd64        Clean and optimize Matroska and WebM files
 ii  bbb-playback                         2:4.0.0+20261015T120000-git.7b218315e7 amd64        Player for BigBlueButton presentation format recordings
@@ -387,16 +388,18 @@ See the [Server customization page](/administration/customize) for things you ca
 
 ## Troubleshooting
 
-### bbb-libreoffice-docker fails to install
+### bbb-libreoffice-image fails to install
 
-The package `bbb-libreoffice-docker` builds the `bbb-soffice` Docker image when it is installed, from the image `bigbluebutton/bbb-libreoffice` on Docker Hub. On a server that cannot reach Docker Hub, the package's post-installation script fails with an error such as
+The image LibreOffice runs in to convert uploaded documents comes in the package `bbb-libreoffice-image` (about 430 MB), and the package `bbb-libreoffice-docker` depends on it. Installing them does not need access to Docker Hub: the post-installation script of `bbb-libreoffice-image` loads the image into Docker from a file the package carries. If Docker is not running, or has no room for the image, the script fails with an error such as
 
 ```
-dpkg: error processing package bbb-libreoffice-docker (--configure):
- installed bbb-libreoffice-docker package post-installation script subprocess returned error exit status 1
+dpkg: error processing package bbb-libreoffice-image (--configure):
+ installed bbb-libreoffice-image package post-installation script subprocess returned error exit status 1
 ```
 
-Give Docker access to Docker Hub (for example, through an HTTP proxy configured in a drop-in for `docker.service`), or load the image onto the server by other means (`docker load`), then run `sudo apt-get install -f` to finish the installation.
+Start Docker (or free space for the image), then run `sudo apt-get install -f` to finish the installation.
+
+If the image is removed later (for example by `docker image prune -a`), the next conversion loads it again from that file, which takes a few seconds more once.
 
 ## Feedback and reporting bugs
 

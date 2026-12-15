@@ -23,13 +23,20 @@ else
 	echo "Docker already installed";
 fi
 
-IMAGE_CHECK=`docker image inspect bbb-soffice &> /dev/null && echo 1 || echo 0`
+# The image of docker/Dockerfile (name, tag and digest), pulled once and named bbb-soffice:<tag>;
+# without the packages there is no tar to load it again after "docker image prune -a"
+IMAGE_REF=$(head -n 1 docker/Dockerfile | cut -d ' ' -f 2)
+IMAGE_NAME="bbb-soffice:$(echo "${IMAGE_REF%@*}" | cut -d : -f 2)"
+IMAGE_CHECK=`docker image inspect "$IMAGE_NAME" &> /dev/null && echo 1 || echo 0`
 if [ "$IMAGE_CHECK"  = "0" ]; then
-	echo "Docker image doesn't exists, building"
-	docker build -t bbb-soffice docker/
+	echo "Docker image doesn't exists, pulling"
+	docker pull "$IMAGE_REF"
+	docker tag "$IMAGE_REF" "$IMAGE_NAME"
 else
 	echo "Docker image already exists";
 fi
+install -d -m 0755 /usr/share/bbb-libreoffice-image
+echo "$IMAGE_NAME" > /usr/share/bbb-libreoffice-image/image-name
 
 # Mounted read-only into the LibreOffice container by convert-local.sh to save speaker notes;
 # always installed, so an upgrade replaces them
@@ -48,15 +55,10 @@ else
 	echo "Install folder already exists"
 fi;
 
-FILE_SUDOERS_CHECK=`[ -f /etc/sudoers.d/zzz-bbb-docker-libreoffice ] && echo 1 || echo 0`
-if [ "$FILE_SUDOERS_CHECK" = "0" ]; then
-	echo "Sudoers file doesn't exists, installing"
-	cp assets/zzz-bbb-docker-libreoffice /etc/sudoers.d/zzz-bbb-docker-libreoffice
-	chmod 0440 /etc/sudoers.d/zzz-bbb-docker-libreoffice
-	chown root:root /etc/sudoers.d/zzz-bbb-docker-libreoffice
-else
-	echo "Sudoers file already exists"
-fi;
+echo "Installing the sudoers file for $IMAGE_NAME"
+install -Dm755 assets/render-sudoers.sh /usr/share/bbb-libreoffice-conversion/render-sudoers.sh
+install -Dm644 assets/zzz-bbb-docker-libreoffice.template /usr/share/bbb-libreoffice-conversion/zzz-bbb-docker-libreoffice.template
+/usr/share/bbb-libreoffice-conversion/render-sudoers.sh
 
 aptInstalledList=$(apt list --installed 2>&1)
 fontInstalled=0
