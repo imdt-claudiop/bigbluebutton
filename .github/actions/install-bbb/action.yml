@@ -34,20 +34,6 @@ runs:
         set -e
         echo "----ls artifacts/----"
         ls artifacts/
-    - name: LIBREOFFICE CACHE - Set cache-key vars
-      shell: bash
-      run: |
-        echo "BBB_LIBREOFFICE_IMAGE_NAME=$(head -n 1 bbb-libreoffice/docker/Dockerfile | cut -d ' ' -f 2)" >> $GITHUB_ENV
-    - name: LIBREOFFICE CACHE - Restore bbb-libreoffice.tar from cache
-      id: libreoffice-cache
-      uses: actions/cache/restore@v5
-      with:
-        path: bbb-libreoffice.tar
-        key: ${{ env.BBB_LIBREOFFICE_IMAGE_NAME }}
-    - name: LIBREOFFICE CACHE - Load docker image from bbb-libreoffice.tar
-      shell: bash
-      if: steps.libreoffice-cache.outputs.cache-hit == 'true'
-      run: docker load -i bbb-libreoffice.tar
     - name: APT CACHE - Prepare directory and permissions
       shell: bash
       run: |

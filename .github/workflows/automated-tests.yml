@@ -56,6 +56,7 @@ jobs:
             bbb-html5,
             bbb-freeswitch,
             bbb-webrtc,
+            bbb-libreoffice-image,
             others,
           ]
         include:
@@ -90,6 +91,8 @@ jobs:
           - package: bbb-webrtc
             build-list: bbb-webrtc-sfu bbb-webrtc-recorder
             cache-files-list: bbb-webrtc-sfu.placeholder.sh bbb-webrtc-recorder.placeholder.sh
+          - package: bbb-libreoffice-image
+            cache-files-list: bbb-libreoffice/docker
           - package: others
             build-list: bbb-mkclean bbb-libreoffice-docker bbb-transcription-controller bbb-livekit bbb-webhooks bbb-yq-go bbb-coturn
             cache-files-list: bbb-libreoffice bbb-transcription-controller.placeholder.sh bbb-webhooks.placeholder.sh
@@ -124,6 +127,15 @@ jobs:
         with:
           path: artifacts/
           key: ${{ runner.os }}-${{ matrix.package }}-${{ env.BIGBLUEBUTTON_RELEASE }}-commits-${{ env.CACHE_KEY_FILES }}-urls-${{ env.CACHE_KEY_URLS }}
+      - name: Pull and save the LibreOffice image into the package source
+        if: matrix.package == 'bbb-libreoffice-image' && steps.cache-action.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          REF=$(head -n 1 bbb-libreoffice/docker/Dockerfile | cut -d ' ' -f 2)
+          TAG=$(echo "${REF%@*}" | cut -d : -f 2)
+          docker pull "$REF"
+          docker tag "$REF" "bbb-soffice:$TAG"
+          docker save "bbb-soffice:$TAG" -o bbb-libreoffice-image/bbb-soffice.tar
       - if: ${{ steps.cache-action.outputs.cache-hit != 'true' }}
         name: Generate artifacts
         shell: bash
@@ -179,39 +191,6 @@ jobs:
         with:
           path: artifacts/
           key: ${{ steps.cache-action.outputs.cache-primary-key }}
-  bbb-libreoffice-image:
-    runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    steps:
-      - name: Checkout PR's source merged into its target branch
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@v5
-        with:
-          ref: refs/pull/${{ github.event.number }}/merge
-      - name: Checkout commit/branch
-        if: github.event_name != 'pull_request'
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.ref }}
-      - name: LIBREOFFICE CACHE - Set cache-key vars
-        run: |
-          echo "BBB_LIBREOFFICE_IMAGE_NAME=$(head -n 1 bbb-libreoffice/docker/Dockerfile | cut -d ' ' -f 2)" >> $GITHUB_ENV
-      - name: LIBREOFFICE CACHE - Restore docker image from cache
-        id: libreoffice-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: bbb-libreoffice.tar
-          key: ${{ env.BBB_LIBREOFFICE_IMAGE_NAME }}
-      - name: LIBREOFFICE CACHE - Pull and save docker image (first time / cache miss)
-        if: steps.libreoffice-cache.outputs.cache-hit != 'true'
-        run: |
-          docker pull docker.io/${{ env.BBB_LIBREOFFICE_IMAGE_NAME }}
-          docker save docker.io/${{ env.BBB_LIBREOFFICE_IMAGE_NAME }} -o bbb-libreoffice.tar
-      - name: LIBREOFFICE CACHE - Save docker image (not on pull requests)
-        if: success() && github.event_name != 'pull_request' && steps.libreoffice-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: bbb-libreoffice.tar
-          key: ${{ steps.libreoffice-cache.outputs.cache-primary-key }}
   # Whether the change touches what the API conformance suite tests: a PR's
   # merge commit against its target branch, a push against the commit
   # before it. That is anything that goes into the five debs Tier 1 runs,
@@ -423,7 +402,7 @@ jobs:
           DEBS_DIR="all-artifacts"
           PKGS="bbb-apps-akka bbb-config bbb-export-annotations
                 bbb-freeswitch-core bbb-freeswitch-sounds bbb-fsesl-akka bbb-html5
-                bbb-learning-dashboard bbb-libreoffice-docker bbb-livekit bbb-mkclean
+                bbb-learning-dashboard bbb-libreoffice-docker bbb-libreoffice-image bbb-livekit bbb-mkclean
                 bbb-shared-notes-server bbb-playback bbb-playback-presentation
                 bbb-record-core bbb-web bbb-webrtc-sfu bbb-webrtc-recorder"
 
@@ -494,6 +473,7 @@ jobs:
             artifacts_bbb-shared-notes-server
             artifacts_bbb-freeswitch
             artifacts_bbb-webrtc
+            artifacts_bbb-libreoffice-image
             artifacts_bbb-web
             artifacts_bbb-fsesl-akka
             artifacts_bbb-html5
@@ -502,7 +482,6 @@ jobs:
   install-and-run-bbb-tests:
     needs:
       - unify-artifacts
-      - bbb-libreoffice-image
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all'
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     strategy:
@@ -691,7 +670,6 @@ jobs:
   install-and-run-plugin-tests:
     needs:
       - unify-artifacts
-      - bbb-libreoffice-image
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all'
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     strategy:
@@ -1149,7 +1127,6 @@ jobs:
     needs:
       - detect-presentation-conversion-changes
       - unify-artifacts
-      - bbb-libreoffice-image
     if: needs.detect-presentation-conversion-changes.outputs.run == 'true'
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 180

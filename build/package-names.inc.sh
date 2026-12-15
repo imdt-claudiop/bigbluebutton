@@ -16,6 +16,7 @@ DEBNAME_TO_SOURCEDIR[bbb-graphql-server]="bbb-graphql-server hasura-graphql-engi
 DEBNAME_TO_SOURCEDIR[bbb-html5]="bigbluebutton-html5"
 DEBNAME_TO_SOURCEDIR[bbb-learning-dashboard]="bbb-learning-dashboard"
 DEBNAME_TO_SOURCEDIR[bbb-libreoffice-docker]="bbb-libreoffice"
+DEBNAME_TO_SOURCEDIR[bbb-libreoffice-image]="bbb-libreoffice-image bbb-libreoffice"
 DEBNAME_TO_SOURCEDIR[bbb-livekit]="bbb-livekit"
 DEBNAME_TO_SOURCEDIR[bbb-mkclean]="do_not_copy_anything"
 DEBNAME_TO_SOURCEDIR[bbb-playback]="bbb-playback"

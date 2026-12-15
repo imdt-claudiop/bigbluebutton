@@ -22,6 +22,7 @@ bbb-fsesl-akka
 bbb-html5
 bbb-learning-dashboard
 bbb-libreoffice-docker
+bbb-libreoffice-image
 bbb-livekit
 bbb-mkclean
 bbb-shared-notes-server
