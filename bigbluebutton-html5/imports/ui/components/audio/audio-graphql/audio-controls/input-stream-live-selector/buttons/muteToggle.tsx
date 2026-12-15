@@ -196,6 +196,8 @@ export const MuteToggle: React.FC<MuteToggleProps> = ({
       <Styled.MuteToggleButton
         className={cx('bbb-mute-toggle', { 'bbb-mute-toggle--muted': muted })}
         onClick={onClickCallback}
+        // Enter must only toggle the mute, not also reach the menu trigger that wraps this button.
+        onKeyPress={(e: React.KeyboardEvent) => e.stopPropagation()}
         disabled={disabled || isAudioLocked || (mediaInterrupted && muted)}
         hideLabel
         label={label}

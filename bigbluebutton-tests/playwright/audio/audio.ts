@@ -82,10 +82,17 @@ export class Audio extends MultiUsers {
     await connectMicrophone(this.modPage);
     // unmute
     await this.modPage.hasElement(e.unmuteMicButton, 'should join audio with microphone muted');
-    await this.modPage.waitAndClick(e.unmuteMicButton);
+    // Enter must toggle the mute without opening the device menu that wraps the button
+    await this.modPage.page.locator(e.unmuteMicButton).focus();
+    await this.modPage.page.keyboard.press('Enter');
     await this.modPage.hasElement(e.isTalking, 'moderator should be talking');
     await this.muteButtonCooldown();
-    await this.modPage.waitAndClick(e.muteMicButton);
+    await this.modPage.page.locator(e.muteMicButton).focus();
+    await this.modPage.page.keyboard.press('Enter');
+    await expect(
+      this.modPage.page.locator('#audio-selector-dropdown-menu'),
+      'should not open the device menu with Enter',
+    ).toBeHidden();
     await this.modPage.wasRemoved(e.isTalking, 'moderator should stop talking.');
     await this.modPage.hasElement(e.wasTalking, 'should stop talking');
     await this.modPage.wasRemoved(e.muteMicButton, 'should be muted');
