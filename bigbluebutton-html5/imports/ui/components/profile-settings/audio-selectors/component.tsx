@@ -252,6 +252,7 @@ const AudioSelectors: React.FC<AudioSelectorsProps> = ({
             <Styled.DeviceSelector
               value={outputDeviceId || outputDevices[0].deviceId}
               IconComponent={ExpandMoreIcon}
+              SelectDisplayProps={{ 'aria-label': intl.formatMessage(intlMessages.speakers) } as React.HTMLAttributes<HTMLDivElement>}
               onChange={(event: SelectChangeEvent<unknown>) => {
                 const deviceId = event.target.value as string;
                 onDeviceListClick(deviceId, AUDIO_OUTPUT, liveChangeOutputDevice);
@@ -273,6 +274,7 @@ const AudioSelectors: React.FC<AudioSelectorsProps> = ({
             <Styled.DeviceSelector
               value={inputDeviceId || inputDevices[0].deviceId}
               IconComponent={ExpandMoreIcon}
+              SelectDisplayProps={{ 'aria-label': intl.formatMessage(intlMessages.microphones) } as React.HTMLAttributes<HTMLDivElement>}
               onChange={(event: SelectChangeEvent<unknown>) => {
                 const deviceId = event.target.value as string;
                 onDeviceListClick(deviceId, AUDIO_INPUT, liveChangeInputDevice);

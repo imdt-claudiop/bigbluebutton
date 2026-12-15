@@ -77,6 +77,10 @@ const intlMessages: { [key: string]: { id: string; description?: string } } = de
     id: 'app.videoPreview.profileLabel',
     description: 'Quality dropdown label',
   },
+  brightnessLabel: {
+    id: 'app.videoPreview.brightness',
+    description: 'Brightness slider label',
+  },
   sharedCameraLabel: {
     id: 'app.videoPreview.sharedCameraLabel',
     description: 'Already Shared camera label',
@@ -725,7 +729,10 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = () => {
         onChange={(e) => handleSelectProfile(e as unknown as React.ChangeEvent<HTMLSelectElement>)}
         IconComponent={ExpandMoreIcon}
         disabled={isAlreadyShared(cameraSections[sectionIndex].deviceId as string) || isCameraSwitchLocked}
-        SelectDisplayProps={{ 'data-test': `cameraQualitySelector-${sectionIndex}` } as React.HTMLAttributes<HTMLDivElement>}
+        SelectDisplayProps={{
+          'data-test': `cameraQualitySelector-${sectionIndex}`,
+          'aria-label': formatMessage(intlMessages.qualityLabel),
+        } as React.HTMLAttributes<HTMLDivElement>}
       >
         {PREVIEW_CAMERA_PROFILES.map((profile: CameraProfileProps) => {
           const label = intlMessages[`${profile.id}`]
@@ -779,6 +786,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = () => {
         min={-100}
         max={100}
         onChange={(_, value) => handleBrightnessChange(sectionIndex, value as number + 100)}
+        aria-label={formatMessage(intlMessages.brightnessLabel)}
         aria-describedby="brightness-slider-desc"
         valueLabelDisplay="auto"
         disabled={!isVirtualBackgroundSupported() || isCameraLoading}
@@ -908,7 +916,10 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = () => {
                         onChange={(e) => handleCameraSectionChange(sectionIndex, e.target.value as string)}
                         IconComponent={ExpandMoreIcon}
                         disabled={isCameraSwitchLocked}
-                        SelectDisplayProps={{ 'data-test': `cameraDeviceSelector-${sectionIndex}` } as React.HTMLAttributes<HTMLDivElement>}
+                        SelectDisplayProps={{
+                          'data-test': `cameraDeviceSelector-${sectionIndex}`,
+                          'aria-label': formatMessage(intlMessages.cameraLabel),
+                        } as React.HTMLAttributes<HTMLDivElement>}
                       >
                         {availableDevicesForSection.map((webcam, index) => (
                           <MenuItem key={webcam.deviceId} value={webcam.deviceId}>

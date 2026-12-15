@@ -547,5 +547,10 @@ export class Webcam extends Page {
     );
     const toggle = this.page.locator(e.virtualBackgroundToggle);
     await expect(toggle, 'virtual background toggle should be disabled on unsupported device').toBeDisabled();
+    await expect(this.page.getByRole('combobox', { name: 'Camera' }), 'should name the camera selector').toBeVisible();
+    await expect(
+      this.page.getByRole('slider', { name: 'Brightness' }),
+      'should name the brightness slider',
+    ).toBeVisible();
   }
 }
