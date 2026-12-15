@@ -4,7 +4,7 @@
 # The rule names that image exactly (the template has no wildcard in the image name), so it has
 # to follow the image: bbb-libreoffice-image and bbb-libreoffice-docker both call this at install.
 #   render-sudoers.sh                    install the rule for the name in the image-name file
-#   render-sudoers.sh --image <image>    install the rule for <image>
+#   render-sudoers.sh --image <image>... install the rule for each <image>
 #   render-sudoers.sh --print <image>... print the rule for each <image> and change nothing
 set -e
 PATH="/usr/sbin:/usr/bin:/sbin:/bin"
@@ -39,9 +39,10 @@ if [ "${1:-}" = "--print" ]; then
 fi
 
 if [ "${1:-}" = "--image" ]; then
-	image="$2"
+	shift
+	images=("$@")
 elif [ -s "$nameFile" ]; then
-	image="$(head -n 1 "$nameFile")"
+	images=("$(head -n 1 "$nameFile")")
 else
 	echo "No image name yet ($nameFile): leaving $target as it is"
 	exit 0
@@ -50,12 +51,12 @@ fi
 # A name with a dot is not read by sudo, so a half-written file is never a rule
 tmp="$target.tmp"
 trap 'rm -f "$tmp"' EXIT
-render "$image" > "$tmp"
+render "${images[@]}" > "$tmp"
 chmod 0440 "$tmp"
 chown root:root "$tmp" 2>/dev/null || true
 visudo -c -f "$tmp" > /dev/null
 mv -f "$tmp" "$target"
 trap - EXIT
-echo "Sudoers rule for $image written to $target"
+echo "Sudoers rule for ${images[*]} written to $target"
 
 exit 0
