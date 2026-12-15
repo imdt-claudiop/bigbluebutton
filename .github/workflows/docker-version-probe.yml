@@ -1,0 +1,13 @@
+name: Docker version probe
+on:
+  push:
+    branches:
+      - ci-docker-version-probe
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          docker version
+          docker info --format '{{.ServerVersion}} {{.Driver}} {{json .DriverStatus}}'
+          docker image ls
