@@ -22,16 +22,27 @@ fi
 # The name of the image this one replaces, to free its disk once nothing points at it
 OLD_NAME=$(head -n 1 $DIR/image-name 2>/dev/null || true)
 
-# The sudoers rule names the image exactly: rule first, then the name convert-local.sh reads (the
-# docker package ships the render helper and runs it again when it is configured after this one)
+# The sudoers rule names the image exactly. Until image-name names the new image, convert-local.sh runs
+# the image it names now (or bbb-soffice, when the file is not there yet), so the rule allows that name
+# too for this moment, and is narrowed to the new image once the name is written below. The docker
+# package ships the render helper and runs it again when it is configured after this one
 if [ -x /usr/share/bbb-libreoffice-conversion/render-sudoers.sh ]; then
-	/usr/share/bbb-libreoffice-conversion/render-sudoers.sh --image "$IMAGE_NAME"
+	CURRENT_NAME="${OLD_NAME:-bbb-soffice}"
+	if [ "$CURRENT_NAME" = "$IMAGE_NAME" ]; then
+		/usr/share/bbb-libreoffice-conversion/render-sudoers.sh --image "$IMAGE_NAME"
+	else
+		/usr/share/bbb-libreoffice-conversion/render-sudoers.sh --image "$IMAGE_NAME" "$CURRENT_NAME"
+	fi
 fi
 
 # Written only when the image is there, so a conversion never points at an image that is not loaded
 printf '%s\n' "$IMAGE_NAME" > $DIR/image-name.tmp
 chmod 0644 $DIR/image-name.tmp
 mv -f $DIR/image-name.tmp $DIR/image-name
+
+if [ -x /usr/share/bbb-libreoffice-conversion/render-sudoers.sh ]; then
+	/usr/share/bbb-libreoffice-conversion/render-sudoers.sh --image "$IMAGE_NAME"
+fi
 
 # The copy of the rules in force before the unpack of bbb-libreoffice-docker (made by its before-install.sh)
 # covered the old name until now
