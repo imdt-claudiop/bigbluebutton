@@ -48,9 +48,17 @@ if [ "$SAVED_TAG" != "$IMAGE_NAME" ]; then
   exit 1
 fi
 
+# docker save writes the time it ran on the directories of the tar, so two saves of the same image
+# differ in those bytes. The tar is written again from its own files, in name order, owned by root
+# and with the time of the image tag on every entry, which does not change what docker load reads
 DIR=/usr/share/bbb-libreoffice-image
 mkdir -p staging$DIR
-install -m 0644 $TAR staging$DIR/bbb-soffice.tar
+mkdir tar-files
+tar -xf $TAR -C tar-files
+( cd tar-files && find . -mindepth 1 | LC_ALL=C sort | sed 's|^\./||' > ../tar-list \
+  && tar --no-recursion --format=gnu --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
+         -cf ../bbb-soffice.tar -T ../tar-list )
+install -m 0644 bbb-soffice.tar staging$DIR/bbb-soffice.tar
 # What after-install.sh needs: the name to give the image and to write for convert-local.sh
 printf 'IMAGE_NAME=%s\nIMAGE_ID=%s\n' "$IMAGE_NAME" "$IMAGE_ID" > staging$DIR/image.meta
 chmod 0644 staging$DIR/image.meta
