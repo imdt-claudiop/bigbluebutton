@@ -37,6 +37,9 @@ else
 fi
 install -d -m 0755 /usr/share/bbb-libreoffice-image
 echo "$IMAGE_NAME" > /usr/share/bbb-libreoffice-image/image-name
+# The image an earlier version of this script built under the name bbb-soffice is named by no rule now;
+# only that name is removed, never an image id, because the new image can share it
+docker image rm bbb-soffice > /dev/null 2>&1 || true
 
 # Mounted read-only into the LibreOffice container by convert-local.sh to save speaker notes;
 # always installed, so an upgrade replaces them
