@@ -5,15 +5,20 @@ TARGET=`basename $(pwd)`
 PACKAGE=$(echo $TARGET | cut -d'_' -f1)
 DISTRO=$(echo $TARGET | cut -d'_' -f3)
 
-# The image is the one the Dockerfile of bbb-libreoffice pins; the package version follows the
-# image tag (26.8.3.1-20261120-120000 becomes 26.8.3.1-bbb.20261120120000), not the version of
-# BigBlueButton, so a build of the same image always gives the same version
+# The image is the one the Dockerfile of bbb-libreoffice pins; the package version is the
+# LibreOffice version of the image tag plus the build number kept in image.id (26.8.3.1-bbb.1), not
+# the version of BigBlueButton, so a build of the same image always gives the same version
 DOCKERFILE=bbb-libreoffice/docker/Dockerfile
 REF=$(head -n 1 $DOCKERFILE | cut -d ' ' -f 2)
 TAG=$(echo "${REF%@*}" | cut -d : -f 2)
 IMAGE_NAME="bbb-soffice:$TAG"
-IMAGE_ID=$(grep -v '^#' bbb-libreoffice/docker/image.id | head -n 1)
-IMAGE_VERSION="${TAG%%-*}-bbb.$(echo "${TAG#*-}" | tr -d -)"
+IMAGE_ID=$(grep '^sha256:' bbb-libreoffice/docker/image.id | head -n 1)
+IMAGE_BUILD=$(sed -n 's/^build=\([0-9][0-9]*\)$/\1/p' bbb-libreoffice/docker/image.id | head -n 1)
+if [ -z "$IMAGE_BUILD" ]; then
+  echo "bbb-libreoffice/docker/image.id has no build=<number> line" >&2
+  exit 1
+fi
+IMAGE_VERSION="${TAG%%-*}-bbb.$IMAGE_BUILD"
 SOURCE_DATE_EPOCH=$(date -u -d "$(echo "${TAG#*-}" | sed 's/^\(....\)\(..\)\(..\)-\(..\)\(..\)\(..\)$/\1-\2-\3 \4:\5:\6/')" +%s)
 export SOURCE_DATE_EPOCH
 

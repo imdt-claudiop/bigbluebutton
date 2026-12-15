@@ -419,7 +419,7 @@ The `create` parameter takes its default from the new bbb-web property of the sa
 
 The Docker image LibreOffice runs in to convert uploaded documents now comes in the new package `bbb-libreoffice-image` (about 430 MB), instead of being built from Docker Hub when `bbb-libreoffice-docker` is installed. A server no longer needs access to Docker Hub to install or upgrade, and when Docker no longer has the image (for example after `docker image prune -a`), the next conversion loads it again from the file the package carries instead of failing.
 
-- `bbb-libreoffice-docker` depends on `bbb-libreoffice-image`, and the `bigbluebutton` package pins it like the others. Use `apt full-upgrade` (or `dist-upgrade`): `apt upgrade` never installs a new package and, because the `bigbluebutton` package depends on the exact version of every BigBlueButton package, it holds back the whole BigBlueButton upgrade.
+- `bbb-libreoffice-docker` depends on `bbb-libreoffice-image`, and the `bigbluebutton` package pins it like the others. Upgrade with `apt full-upgrade` (or `apt-get dist-upgrade`).
 - On upgrade, the image is loaded under the name `bbb-soffice:<version>` and the `bbb-soffice` image that earlier versions built is removed. `/etc/sudoers.d/zzz-bbb-docker-libreoffice` is written again, with the exact name of that image (it has no wildcard for the image), each time either package is installed or upgraded, so keep local changes to it elsewhere.
 - `/usr/share/bbb-libreoffice/docker/Dockerfile` is no longer installed.
 
