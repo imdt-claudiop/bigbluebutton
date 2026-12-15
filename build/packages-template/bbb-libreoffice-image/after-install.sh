@@ -40,11 +40,13 @@ printf '%s\n' "$IMAGE_NAME" > $DIR/image-name.tmp
 chmod 0644 $DIR/image-name.tmp
 mv -f $DIR/image-name.tmp $DIR/image-name
 
+# bbb-web starts the converter as convert.sh (a link to convert-local.sh), others call convert-local.sh,
+# so both names are looked for.
 # A conversion that read the previous name before the line above still runs with it, and needs the rule
 # and the image of that name until it ends. Conversions that start from now on read the new name, which
 # the rule allows. Wait for the ones running now, at most 70 s, before narrowing the rule and removing the
 # old image. The wait never fails the package
-RUNNING=$(pgrep -f '[c]onvert-local.sh' 2> /dev/null || true)
+RUNNING=$(pgrep -f '/usr/share/bbb-libreoffice-conversion/convert(-local)?\.sh' 2> /dev/null || true)
 if [ -n "$RUNNING" ]; then
 	for _ in $(seq 1 70); do
 		ALIVE=
