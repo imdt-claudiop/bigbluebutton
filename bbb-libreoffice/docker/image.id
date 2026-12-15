@@ -1,0 +1,8 @@
+# Image id (config digest) of the image the FROM line of the Dockerfile in this directory pins.
+# The build of the bbb-libreoffice-image package refuses a saved image with any other id, so one
+# package version cannot carry two different contents.
+#
+# When the FROM line changes (a dependabot bump included), regenerate the last line:
+#   docker pull <the new FROM reference, without "FROM ">
+#   docker save <the same reference> | tar -xOf - manifest.json | jq -r '.[0].Config' | sed 's|.*/||; s|\.json$||; s|^|sha256:|'
+sha256:eb1131cb91950ac9c36dc50b532a3ade883a22b54cd126599387b4962116a375

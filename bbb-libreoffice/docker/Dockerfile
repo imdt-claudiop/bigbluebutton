@@ -1,1 +1,1 @@
-FROM bigbluebutton/bbb-libreoffice:26.8.3.1-20261120-120000
+FROM bigbluebutton/bbb-libreoffice:26.8.3.1-20261120-120000@sha256:2c838e4e9ca511f2cae301f5ce3b85e0fe91a3ffcf0efade1d15e3d3c03cd20a
