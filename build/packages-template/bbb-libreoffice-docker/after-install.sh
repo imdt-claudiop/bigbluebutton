@@ -25,6 +25,12 @@ fi
 # case where this package is installed or upgraded after the image package was configured
 /usr/share/bbb-libreoffice-conversion/render-sudoers.sh
 
+# The rules in force before the unpack (made by before-install.sh) are no longer needed once the rule
+# follows an image name that is written
+if [ -s /usr/share/bbb-libreoffice-image/image-name ]; then
+	rm -f /etc/sudoers.d/zzz-bbb-docker-libreoffice-previous
+fi
+
 #for i in `seq 1 4` ; do
 #
 #	SOFFICE_WORK_DIR="/var/tmp/soffice_"`printf "%02d\n" ${i}`

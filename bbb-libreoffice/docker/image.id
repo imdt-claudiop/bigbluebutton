@@ -4,7 +4,10 @@
 #
 # The package version is <LibreOffice version of the image tag>-bbb.<build>, with the build number on
 # the "build=" line below, the way the Hasura fork is versioned (v2.50.7-bbb.6). Raise it by one when the
-# FROM line changes but the LibreOffice version of the tag does not, and start again at 1 when it does.
+# FROM line changes but the LibreOffice version of the tag does not, and also when anything else that goes
+# into the package changes (its install and remove scripts, image.meta): the same version must never name two
+# different debs, because apt does not offer a deb with a version a server already has. Start again at 1
+# when the LibreOffice version of the tag changes.
 #
 # When the FROM line changes (a dependabot bump included), regenerate the id line:
 #   docker pull <the new FROM reference, without "FROM ">

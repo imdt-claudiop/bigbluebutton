@@ -30,8 +30,7 @@ IMAGE_NAME="bbb-soffice:$(echo "${IMAGE_REF%@*}" | cut -d : -f 2)"
 IMAGE_CHECK=`docker image inspect "$IMAGE_NAME" &> /dev/null && echo 1 || echo 0`
 if [ "$IMAGE_CHECK"  = "0" ]; then
 	echo "Docker image doesn't exists, pulling"
-	docker pull "$IMAGE_REF"
-	docker tag "$IMAGE_REF" "$IMAGE_NAME"
+	docker pull "$IMAGE_REF" && docker tag "$IMAGE_REF" "$IMAGE_NAME" || { echo "Unable to pull $IMAGE_REF, nothing was changed"; exit 1; }
 else
 	echo "Docker image already exists";
 fi
@@ -51,7 +50,8 @@ chown -R root:root /usr/share/bbb-libreoffice/speaker-notes
 # Always installed, so the scripts and the sudoers rule below come from the same checkout
 echo "Installing the conversion scripts"
 install -Dm755 assets/convert-local.sh /usr/share/bbb-libreoffice-conversion/convert.sh
-install -Dm755 assets/convert-cool.sh /usr/share/bbb-libreoffice-conversion/convert-cool.sh
+# convert-cool.sh holds the HOST an administrator edits: an existing one stays, and only convert.sh has to match the sudoers rule
+[ -e /usr/share/bbb-libreoffice-conversion/convert-cool.sh ] || install -Dm755 assets/convert-cool.sh /usr/share/bbb-libreoffice-conversion/convert-cool.sh
 chown -R root /usr/share/bbb-libreoffice-conversion/
 
 echo "Installing the sudoers file for $IMAGE_NAME"

@@ -33,6 +33,10 @@ printf '%s\n' "$IMAGE_NAME" > $DIR/image-name.tmp
 chmod 0644 $DIR/image-name.tmp
 mv -f $DIR/image-name.tmp $DIR/image-name
 
+# The copy of the rules in force before the unpack of bbb-libreoffice-docker (made by its before-install.sh)
+# covered the old name until now
+rm -f /etc/sudoers.d/zzz-bbb-docker-libreoffice-previous
+
 # Removes an image by name, never by id: the new image can share the id. A conversion that started
 # before the switch can still be running on the old image, and the classic Docker image store then
 # refuses with "container ... is using its referenced image". The scripts and the rule already point
@@ -49,7 +53,10 @@ remove_image() {
 
 # The image the layout before this package built under the name bbb-soffice is named by no rule
 # and no script now
-remove_image bbb-soffice
+# (only when the new conversion scripts are there: the layout before this package still runs it)
+if [ -x /usr/share/bbb-libreoffice-conversion/render-sudoers.sh ]; then
+	remove_image bbb-soffice
+fi
 # Same for the image of the previous version of this package
 if [ -n "$OLD_NAME" ] && [ "$OLD_NAME" != "$IMAGE_NAME" ]; then
 	remove_image "$OLD_NAME"
