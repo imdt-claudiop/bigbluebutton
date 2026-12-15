@@ -1,4 +1,4 @@
-
+#!/bin/bash
 DIR=/usr/share/bbb-libreoffice-image
 . $DIR/image.meta
 
