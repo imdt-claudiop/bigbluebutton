@@ -37,6 +37,7 @@ import useImageRefusal from './domain/useImageRefusal';
 import useLaser from './domain/useLaser';
 import useLocalCommits from './domain/useLocalCommits';
 import useMirror from './domain/useMirror';
+import useCursors from './domain/useCursors';
 import useNavigationInput from './domain/useNavigationInput';
 import usePageFollow from './domain/usePageFollow';
 import usePreviews from './domain/usePreviews';
@@ -45,8 +46,7 @@ import useSceneUpdates from './domain/useSceneUpdates';
 import useShownPage from './domain/useShownPage';
 import useSyncSocket from './domain/useSyncSocket';
 import useTools from './domain/useTools';
-import type { RemoteCursor } from './hooks';
-import type { CurrentPage, Writer } from './queries';
+import type { CurrentPage, CursorUser, Writer } from './queries';
 import Styled from './styles';
 
 const intlMessages = defineMessages({
@@ -84,7 +84,7 @@ export interface ExcalidrawWhiteboardProps {
   hasWBAccess: boolean;
   isMultiUserActive: boolean;
   writers: Writer[];
-  cursors: RemoteCursor[];
+  cursorUsers: CursorUser[];
   hideViewersCursor: boolean;
   toolPolicy: ToolPolicy;
   initialTool: string;
@@ -103,7 +103,7 @@ export interface ExcalidrawWhiteboardProps {
   isRTL: boolean;
   settings: {
     socketPath: string;
-    previewIntervalMs: number;
+    liveDrawingIntervalMs: number;
     previewTimeoutMs: number;
     reconnectInitialDelayMs: number;
     reconnectMaxDelayMs: number;
@@ -114,7 +114,8 @@ export interface ExcalidrawWhiteboardProps {
     diagnostics?: boolean;
   };
   publishViewport: (page: CurrentPage, viewport: ReturnType<typeof toViewport>) => void;
-  publishCursor: (whiteboardId: string, x: number, y: number) => void;
+  /** This user's cursor is sent at most this often (public.whiteboard.cursorInterval). */
+  cursorIntervalMs: number;
   skipToSlide: (num: number, seenTotalPages: number) => void;
   onMounted: () => void;
   setEngine: (engine: WhiteboardEngine | null) => void;
@@ -123,10 +124,10 @@ export interface ExcalidrawWhiteboardProps {
 const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
   selfHostFonts();
   const {
-    page, userId, meetingId, sessionToken, isPresenter, isMultiUserActive, writers, cursors,
+    page, userId, meetingId, sessionToken, isPresenter, isMultiUserActive, writers, cursorUsers,
     hideViewersCursor, toolPolicy, initialTool, fitToWidth, zoomValue, isPanning, viewerCanPan,
     slideSwapDecodeTimeoutMs, locale, isRTL, onMounted, setEngine, isToolbarVisible, zoomChanger, zoomChangerNow,
-    publishViewport, hasWBAccess, wheelZoomRequiresCtrl, skipToSlide, publishCursor, settings,
+    publishViewport, hasWBAccess, wheelZoomRequiresCtrl, skipToSlide, cursorIntervalMs, settings,
     maxNumberOfAnnotations,
   } = props;
   const intl = useIntl();
@@ -180,6 +181,9 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
     pages,
     status: socket.status,
   });
+  const cursors = useCursors({
+    client: socket.client, pages, layer: cursorsRef, intervalMs: cursorIntervalMs,
+  });
   const navigation = useNavigationInput({
     container: containerRef,
     apiRef,
@@ -190,7 +194,8 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
     wheelZoomRequiresCtrl,
     canWrite: socket.permissions.canWrite,
     skipToSlide,
-    publishCursor,
+    publishCursor: cursors.publish,
+    leaveCursor: cursors.leave,
     laser,
   });
   const previews = usePreviews({
@@ -269,6 +274,8 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
     onPreviewFrame: (pageId, elements, ended, finished, authors) => previews.onPreviewFrame(
       pageId, elements, ended, finished, authors,
     ),
+    onCursors: cursors.onCursors,
+    onStreamSend: cursors.sendWithStroke,
     onHidden: () => {
       laser.hide();
       return previews.takeShownRestore();
@@ -294,11 +301,11 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
     mirror.schedule();
   };
 
-  // Cursors of the other users, from the existing cursor path (DESIGN.md 6.2), with the
-  // BBB cursor visibility rules (cursors/visible.ts).
-  const remoteCursors = useMemo((): CursorItem[] => visibleCursors(cursors, {
+  // Whose cursors to show, with the BBB cursor visibility rules (cursors/visible.ts); their places
+  // reach the layer from the socket (useCursors).
+  const remoteCursors = useMemo((): CursorItem[] => visibleCursors(cursorUsers, {
     userId, writerIds: writers.map((w) => w.userId), hideViewersCursor, isPresenter, isMultiUserActive,
-  }), [cursors, writers, hideViewersCursor, isPresenter, isMultiUserActive, userId]);
+  }), [cursorUsers, writers, hideViewersCursor, isPresenter, isMultiUserActive, userId]);
 
   useEngineHandle({
     api,
@@ -359,7 +366,7 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
         />
       </ReactProfiling>
       <ReactProfiling id="RemoteCursors" diagnostics={diagnostics}>
-        <RemoteCursors ref={cursorsRef} cursors={remoteCursors} />
+        <RemoteCursors ref={cursorsRef} cursors={remoteCursors} intervalMs={cursorIntervalMs} />
       </ReactProfiling>
       {canWrite && isToolbarVisible && (
         <ReactProfiling id="Toolbar" diagnostics={diagnostics}>

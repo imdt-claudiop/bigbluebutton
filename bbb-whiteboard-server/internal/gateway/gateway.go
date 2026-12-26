@@ -79,6 +79,7 @@ type Options struct {
 	HeartbeatInterval    time.Duration
 	MaxCommitsPerSecond  float64
 	MaxPreviewsPerSecond float64
+	MaxCursorsPerSecond  float64
 	MaxElementBytes      int
 	MaxChangesPerCommit  int
 	// MaxQueuedBytes is the hard bound of a connection's lane: past it the connection is closed with
@@ -102,6 +103,7 @@ func OptionsFrom(c *config.Config) Options {
 		HeartbeatInterval:             time.Duration(c.Server.HeartbeatIntervalMs) * time.Millisecond,
 		MaxCommitsPerSecond:           float64(c.Limits.MaxCommitsPerSecond),
 		MaxPreviewsPerSecond:          float64(c.Limits.MaxPreviewsPerSecond),
+		MaxCursorsPerSecond:           float64(c.Limits.MaxCursorsPerSecond),
 		MaxElementBytes:               c.Limits.MaxElementBytes,
 		MaxChangesPerCommit:           c.Limits.MaxChangesPerCommit,
 		MaxQueuedBytes:                2 * int64(c.Limits.MaxBufferedBytes),

@@ -4,6 +4,7 @@ import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { CurrentPage } from '../queries';
 import { fromWire } from '../scene';
 import { isSlideElement } from '../slide';
+import { SEND_EARLY_MS } from '../sync/client';
 import type { WhiteboardSyncClient, WireElement } from '../sync/client';
 import { waitBefore } from '../sync/commit';
 import { acceptPreview as acceptPreviewWith, previewsFrame as previewsFrameWith } from '../sync/preview-frame';
@@ -54,7 +55,7 @@ export default function usePreviews(o: {
     enqueuePreview(op: SceneOp<SceneElement>): void;
     read(): readonly SceneElement[];
   };
-  settings: { previewIntervalMs: number; previewTimeoutMs: number };
+  settings: { liveDrawingIntervalMs: number; previewTimeoutMs: number };
   /** The id of the custom shape being drawn, if any (read when a preview goes out). */
   drawingId: () => string | undefined;
   /** Where laser previews go, after the page's guards (sync/laser.ts). */
@@ -219,7 +220,7 @@ export default function usePreviews(o: {
   };
 
   /**
-   * Sends this user's in-progress element at most every previewIntervalMs; the last state of a
+   * Sends this user's in-progress element at most every liveDrawingIntervalMs; the last state of a
    * burst (the last letter typed) always goes out, after the interval.
    */
   const sendPreview = () => {
@@ -227,13 +228,13 @@ export default function usePreviews(o: {
     const p = pages.shown();
     const excalidraw = apiRef.current;
     if (!client || !p || !excalidraw) return;
-    // With streams the client sends only what changed, at the server's cadence; reading the scene
+    // With streams the client sends only what changed, at its cadence; reading the scene
     // at that cadence too keeps pointer events (60 to 120 per second) from scanning the board.
     const interval = client.previewDelta
-      ? client.previewIntervalMs ?? latest.current.settings.previewIntervalMs
-      : latest.current.settings.previewIntervalMs;
+      ? client.previewIntervalMs
+      : latest.current.settings.liveDrawingIntervalMs;
     const wait = waitBefore(lastPreviewAtRef.current, interval, Date.now());
-    if (wait > 0) {
+    if (wait > SEND_EARLY_MS) {
       if (!previewTimerRef.current) {
         previewTimerRef.current = setTimeout(() => {
           previewTimerRef.current = null;

@@ -145,6 +145,10 @@ func (b *Board) Access() *Access { return b.access }
 // LastSeq is the meeting's last sequence number.
 func (b *Board) LastSeq() int64 { return b.lastSeq }
 
+// SkipTo raises the board's seq to seq: the seqs between belong to no element (what a crash lost may
+// have been sent under them).
+func (b *Board) SkipTo(seq int64) { b.lastSeq = max(b.lastSeq, seq) }
+
 // Element is the stored element with that id, if any.
 func (b *Board) Element(id string) (Stored, bool) {
 	s, ok := b.elements[id]

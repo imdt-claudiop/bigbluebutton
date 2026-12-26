@@ -300,3 +300,21 @@ func TestSettingsFrom(t *testing.T) {
 		t.Fatalf("enabled false in the config gives an enabled tick")
 	}
 }
+
+// With minMs 0 the clock still runs, grows under load and comes back to 0.
+func TestClockFromZero(t *testing.T) {
+	zero := opts
+	zero.MinMs = 0
+	now := time.Unix(0, 0)
+	c := tick.NewClock(zero, now)
+	if c.TickMs() != 0 || c.LoopMs() != tick.IdleMs {
+		t.Fatalf("start: tick %d loop %d", c.TickMs(), c.LoopMs())
+	}
+	c.Observe(60, 1000)
+	if got := c.Update(1000, now.Add(2*time.Second)); got != 50 {
+		t.Fatalf("under load: %d, want 50", got)
+	}
+	if got := c.Update(10, now.Add(4*time.Second)); got != 0 {
+		t.Fatalf("load gone: %d, want 0", got)
+	}
+}

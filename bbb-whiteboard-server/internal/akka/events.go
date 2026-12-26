@@ -28,6 +28,8 @@ const (
 const (
 	SnapshotReq = "WhiteboardAccessSnapshotReqMsg"
 	Committed   = "WhiteboardElementsCommittedEvtMsg"
+	// CursorsMoved is published for recorded meetings only (Snapshot.Recorded).
+	CursorsMoved = "WhiteboardCursorsMovedEvtMsg"
 )
 
 // Sender is envelope.routing.sender of what the server publishes.

@@ -17,14 +17,20 @@ const Layer = styled.div`
   transform-origin: 0 0;
 `;
 
-// Constant on-screen size whatever the zoom: the layer is scaled, each cursor scales back.
+// Moved with a transform, which the browser composites without a layout.
 const Cursor = styled.div`
   position: absolute;
+  left: 0;
+  top: 0;
+  transition: transform var(--wb-cursor-interval, 33ms) linear;
+`;
+
+// Constant on-screen size whatever the zoom: the layer is scaled, each cursor scales back.
+const Pointer = styled.div`
   display: flex;
   align-items: flex-start;
   transform: scale(var(--wb-inverse-zoom, 1));
   transform-origin: 0 0;
-  transition: left 0.1s linear, top 0.1s linear;
 `;
 
 const Name = styled.span`
@@ -40,5 +46,6 @@ export default {
   Viewport,
   Layer,
   Cursor,
+  Pointer,
   Name,
 };

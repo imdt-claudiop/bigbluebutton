@@ -723,15 +723,66 @@ func TestFlusherRunCancelCancelsTheExecutorAndClosesWrites(t *testing.T) {
 
 func TestFlusherConfigFrom(t *testing.T) {
 	c := &config.Config{}
-	c.Persistence = config.Persistence{FlushIntervalMs: 20, FlushMaxRows: 500, RetryDelayMs: 1000, MaxQueuedRows: 50000}
+	c.Persistence = config.Persistence{FlushIntervalMs: 20, FlushMaxRows: 500, RetryDelayMs: 1000, MaxQueuedRows: 50000, DeliverBeforeCommit: true}
 	got := store.FlusherConfigFrom(c)
-	want := store.FlusherConfig{FlushInterval: 20 * time.Millisecond, FlushMaxRows: 500, RetryDelay: time.Second, MaxQueuedRows: 50000}
+	want := store.FlusherConfig{FlushInterval: 20 * time.Millisecond, FlushMaxRows: 500, RetryDelay: time.Second, MaxQueuedRows: 50000, WriteBehind: true}
 	if got != want {
 		t.Errorf("FlusherConfigFrom = %+v, want %+v", got, want)
 	}
 	c.Persistence.FlushIntervalMs = 7
 	if store.FlusherConfigFrom(c).FlushInterval != 7*time.Millisecond {
 		t.Errorf("FlushInterval not from flushIntervalMs")
+	}
+}
+
+// TestFlusherHurry: what is queued goes at once, whole, without the ticker; later writes wait again.
+func TestFlusherHurry(t *testing.T) {
+	cfg := defaultCfg()
+	cfg.FlushMaxRows = 2
+	h := newHarness(t, cfg)
+	h.f.Hurry()
+	h.noFlush(t, 50*time.Millisecond)
+	h.exec.held.Store(true)
+	h.write(t, "m", 1, "a")
+	h.f.Hurry()
+	c := h.nextFlush(t)
+	if got := rowIDs(c); got != "m:a@1" {
+		t.Fatalf("rows %s, want m:a@1", got)
+	}
+	// Asked for while a flush runs: it follows.
+	h.write(t, "m", 2, "b")
+	h.f.Hurry()
+	h.exec.held.Store(false)
+	h.exec.release <- struct{}{}
+	if got := rowIDs(h.nextFlush(t)); got != "m:b@2" {
+		t.Fatalf("rows %s, want m:b@2", got)
+	}
+	h.write(t, "m", 3, "c")
+	h.noFlush(t, 50*time.Millisecond)
+}
+
+// TestFlusherWriteBehindEmptiesABacklog: with FlushMaxRows rows or more left after a flush the next
+// one follows, and what is under it waits for the ticker.
+func TestFlusherWriteBehindEmptiesABacklog(t *testing.T) {
+	cfg := defaultCfg()
+	cfg.FlushMaxRows = 2
+	cfg.WriteBehind = true
+	h := newHarness(t, cfg)
+	h.exec.held.Store(true)
+	h.write(t, "m", 2, "a", "b")
+	h.nextFlush(t)
+	h.write(t, "m", 4, "c", "d")
+	h.write(t, "m", 6, "e", "f")
+	h.write(t, "m", 7, "g")
+	h.exec.held.Store(false)
+	h.exec.release <- struct{}{}
+	if a, b := rowIDs(h.nextFlush(t)), rowIDs(h.nextFlush(t)); a != "m:c@3,m:d@4" || b != "m:e@5,m:f@6" {
+		t.Fatalf("flushes %s and %s, want the backlog two rows at a time", a, b)
+	}
+	h.noFlush(t, 50*time.Millisecond)
+	h.tick()
+	if got := rowIDs(h.nextFlush(t)); got != "m:g@7" {
+		t.Fatalf("rows %s, want m:g@7", got)
 	}
 }
 

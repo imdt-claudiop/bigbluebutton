@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useMutation } from '@apollo/client';
 import Auth from '/imports/ui/services/auth';
 import getFromUserSettings from '/imports/ui/services/users-settings';
@@ -8,13 +8,12 @@ import useDeduplicatedSubscription from '/imports/ui/core/hooks/useDeduplicatedS
 import useLockContext from '/imports/ui/components/lock-viewers/hooks/useLockContext';
 import ErrorBoundaryWithReload from '/imports/ui/components/common/error-boundary/error-boundary-with-reload/component';
 import {
-  PRESENTATION_PUBLISH_CURSOR,
   PRESENTATION_SET_PAGE_BY_NUM,
   PRESENTATION_SET_ZOOM,
 } from '/imports/ui/components/presentation/mutations';
 import { debounce } from '/imports/utils/debounce';
 import ExcalidrawWhiteboard, { WhiteboardEngine } from './component';
-import { useRemoteCursors } from './hooks';
+import { useCursorUsers } from './hooks';
 import {
   CurrentPage,
   WRITERS_SUBSCRIPTION,
@@ -38,32 +37,6 @@ interface ExcalidrawWhiteboardContainerProps {
   isToolbarVisible: boolean;
   setWhiteboardIsMounting: (value: boolean) => void;
   setEngine: (engine: WhiteboardEngine | null) => void;
-}
-
-/** Last call wins, at most one call per `interval` ms, and the last one is never lost. */
-function throttleLatest<A extends unknown[]>(fn: (...args: A) => void, interval: number) {
-  let last = 0;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let pending: A | null = null;
-  const run = () => {
-    timer = null;
-    if (!pending) return;
-    const args = pending;
-    pending = null;
-    last = Date.now();
-    fn(...args);
-  };
-  const throttled = (...args: A) => {
-    pending = args;
-    if (timer) return;
-    timer = setTimeout(run, Math.max(0, last + interval - Date.now()));
-  };
-  throttled.cancel = () => {
-    if (timer) clearTimeout(timer);
-    timer = null;
-    pending = null;
-  };
-  return throttled;
 }
 
 const ExcalidrawWhiteboardContainer: React.FC<ExcalidrawWhiteboardContainerProps> = ({
@@ -101,12 +74,11 @@ const ExcalidrawWhiteboardContainer: React.FC<ExcalidrawWhiteboardContainerProps
   });
   const writers = writersData?.user_whiteboardWriteAccess || [];
   const isMultiUserActive = writers.some((w) => !w.presenter);
-  const cursors = useRemoteCursors();
+  const cursorUsers = useCursorUsers();
   const { userLocks } = useLockContext();
 
   const [presentationSetZoom] = useMutation(PRESENTATION_SET_ZOOM);
   const [presentationSetPageByNum] = useMutation(PRESENTATION_SET_PAGE_BY_NUM);
-  const [presentationPublishCursor] = useMutation(PRESENTATION_PUBLISH_CURSOR);
 
   // Debounced: the presenter's camera settles before viewers move.
   const publishViewport = useMemo(() => debounce((
@@ -125,11 +97,6 @@ const ExcalidrawWhiteboardContainer: React.FC<ExcalidrawWhiteboardContainerProps
     target: CurrentPage,
     viewport: { xOffset: number; yOffset: number; widthRatio: number; heightRatio: number },
   ) => void, []);
-
-  const publishCursor = useMemo(() => throttleLatest((whiteboardId: string, x: number, y: number) => {
-    presentationPublishCursor({ variables: { whiteboardId, xPercent: x, yPercent: y } });
-  }, WHITEBOARD.cursorInterval), []);
-  useEffect(() => () => publishCursor.cancel(), [publishCursor]);
 
   const presentationIdRef = useRef(page?.presentationId);
   presentationIdRef.current = page?.presentationId;
@@ -169,7 +136,7 @@ const ExcalidrawWhiteboardContainer: React.FC<ExcalidrawWhiteboardContainerProps
         hasWBAccess={hasWBAccess}
         isMultiUserActive={isMultiUserActive}
         writers={writers}
-        cursors={cursors}
+        cursorUsers={cursorUsers}
         hideViewersCursor={!!userLocks?.hideViewersCursor}
         toolPolicy={policy}
         initialTool={getFromUserSettings('bbb_initial_selected_tool', EXCALIDRAW.toolbar.initialSelectedTool)}
@@ -189,7 +156,7 @@ const ExcalidrawWhiteboardContainer: React.FC<ExcalidrawWhiteboardContainerProps
         isRTL={!!Settings?.application?.isRTL}
         settings={EXCALIDRAW}
         publishViewport={publishViewport}
-        publishCursor={publishCursor}
+        cursorIntervalMs={WHITEBOARD.cursorInterval}
         skipToSlide={skipToSlide}
         onMounted={() => setWhiteboardIsMounting(false)}
         setEngine={setEngine}

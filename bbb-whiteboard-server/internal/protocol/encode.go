@@ -88,6 +88,11 @@ func EncodeClientMessage(m ClientMessage) []byte {
 		case "end":
 			out["id"], out["end"] = m.ID, true
 		}
+	case "cursor":
+		out["pageId"] = m.PageID
+		if m.On {
+			out["x"], out["y"] = m.X, m.Y
+		}
 	case "previewResync":
 		out["pageId"], out["s"] = m.PageID, m.S
 	case "view":

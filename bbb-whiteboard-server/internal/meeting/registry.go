@@ -279,10 +279,18 @@ func (r *Registry) loadMeeting(meetingID string) (*actor, error) {
 	st := r.deps.Store
 	ctx, cancel = context.WithTimeout(ctx, r.opts.LoadTimeout)
 	defer cancel()
-	if err := st.EnsureMeeting(ctx, meetingID); err != nil {
+	known := false
+	if r.opts.DeliverBeforeCommit {
+		created, err := st.EnsureMeetingNew(ctx, meetingID)
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		known = !created
+	} else if err := st.EnsureMeeting(ctx, meetingID); err != nil {
 		return nil, unavailable(err)
 	}
 	a := newActor(r, meetingID, access)
+	a.recorded = snap.Recorded
 	opts := model.BoardOptions{
 		Nonce: r.deps.Nonce,
 		Clock: func() int64 { return clock.Millis(r.deps.Clock) },
@@ -309,12 +317,21 @@ func (r *Registry) loadMeeting(meetingID string) (*actor, error) {
 		a.board = model.NewBoardFromRows(meetingID, access, r.opts.Limits, rows, lastSeq, opts)
 		r.deps.Log.Info("board loaded", "meetingId", meetingID, "elements", len(rows), "lastSeq", a.board.LastSeq(), "users", len(snap.Users))
 	}
-	st.SetPersisted(meetingID, a.board.LastSeq())
 	if a.board.LastSeq() == 0 {
 		metrics.BoardLoads.WithLabelValues("new").Inc()
 	} else {
 		metrics.BoardLoads.WithLabelValues("resume").Inc()
 	}
+	if known {
+		// Another process had this meeting and may have sent seqs it did not save.
+		a.lostFrom = a.board.LastSeq()
+		a.board.SkipTo(a.lostFrom + r.opts.SeqGap)
+		a.lostTo = a.board.LastSeq()
+		if err := st.AdvanceSeq(ctx, meetingID, a.lostTo); err != nil {
+			return nil, unavailable(err)
+		}
+	}
+	st.SetPersisted(meetingID, a.board.LastSeq())
 	a.loaded()
 	return a, nil
 }

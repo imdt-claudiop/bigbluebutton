@@ -1,7 +1,7 @@
 import { gql } from '@apollo/client';
 
-// The presentation and cursor data the Excalidraw whiteboard reads from GraphQL; the whiteboard
-// elements themselves come from bbb-whiteboard-server, not from GraphQL.
+// The presentation data and the names of who may draw, which the Excalidraw whiteboard reads from
+// GraphQL; the whiteboard elements and the cursors' places come from bbb-whiteboard-server.
 
 /** The fields of the current page (pres_page_curr) the board uses; the presentation area passes it. */
 export interface CurrentPage {
@@ -61,27 +61,3 @@ export const CURSOR_USERS_SUBSCRIPTION = gql`subscription ExcalidrawCursorUsersS
     isModerator
   }
 }`;
-
-export interface CursorPosition {
-  xPercent: number;
-  yPercent: number;
-  userId: string;
-}
-
-export interface CursorPositionsResponse {
-  pres_page_cursor_stream: CursorPosition[];
-}
-
-// Served by bbb-graphql-middleware, which recognises it by its operation name
-// (OpCursorCoordinatesStream): the name and fields must stay as they are.
-export const CURSOR_POSITIONS_STREAM = gql`
-  subscription getCursorCoordinatesStream {
-    pres_page_cursor_stream(cursor: {initial_value: {lastUpdatedAt: "2020-01-01"}},
-                            where: {isCurrentPage: {_eq: true}},
-                            batch_size: 100) {
-      xPercent
-      yPercent
-      userId
-    }
-  }
-`;

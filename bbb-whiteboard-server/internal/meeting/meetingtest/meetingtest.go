@@ -229,6 +229,31 @@ func (s *Store) EnsureMeeting(ctx context.Context, meetingID string) error {
 	return nil
 }
 
+// EnsureMeetingNew implements meeting.Store (counted as EnsureMeeting).
+func (s *Store) EnsureMeetingNew(ctx context.Context, meetingID string) (bool, error) {
+	s.mu.Lock()
+	_, known := s.db[meetingID]
+	s.mu.Unlock()
+	return !known, s.EnsureMeeting(ctx, meetingID)
+}
+
+// AdvanceSeq implements meeting.Store.
+func (s *Store) AdvanceSeq(ctx context.Context, meetingID string, seq int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.count("AdvanceSeq")
+	d := s.data(meetingID)
+	d.lastSeq = max(d.lastSeq, seq)
+	return nil
+}
+
+// Hurry implements meeting.Store: only counted, the test decides when the writes commit.
+func (s *Store) Hurry() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.count("Hurry")
+}
+
 func sortedRows(d *meetingData, keep func(model.Stored) bool) []model.Stored {
 	var out []model.Stored
 	for _, r := range d.rows {

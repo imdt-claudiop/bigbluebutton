@@ -11,6 +11,8 @@
 // with the socket's tier (layer) and, for a hidden page, only the page's seq.
 // With deflate (M5-SPEC section 1) shared texts may arrive as binary frames (sync/frames.ts); every
 // frame of a socket goes through one queue so the asynchronous inflation never reorders them.
+// With cursors the pointers of the users who may draw go through this socket too, in the message that
+// carries the drawings of the tick, so a cursor and the stroke under it move together.
 /* eslint-disable max-classes-per-file */
 import type { FrameGeneration, WhiteboardDiagnostics } from './diagnostics';
 import { canInflateRaw, FrameQueue } from './frames';
@@ -60,6 +62,12 @@ export interface LayerInfo {
   reason: string;
 }
 
+/** One cursor of a page: its place in scene units, or null when it left the board. */
+export interface CursorMove {
+  userId: string;
+  at: { x: number; y: number } | null;
+}
+
 export interface SyncHandlers {
   /**
    * A snapshot (`full`) or catch-up chunk of a page. `first` marks the first chunk of the answer.
@@ -93,6 +101,10 @@ export interface SyncHandlers {
     /** The author of each element and ended id, from its stream's keyframe (the laser keys on it). */
     authors: Map<string, string>,
   ) => void;
+  /** Cursors that moved or left (own one left out); `full`: these are all of the page's cursors. */
+  onCursors?: (pageId: string, moves: CursorMove[], full: boolean) => void;
+  /** A part of this user's stroke is about to go out: the cursor that drew it goes right before it. */
+  onStreamSend?: () => void;
   onPermissions: (permissions: Permissions) => void;
   onStatus: (status: ConnectionStatus, detail?: { code?: number; reason?: string }) => void;
   onError: (code: string, message: string) => void;
@@ -138,10 +150,11 @@ const PREVIEW_BACKLOG_BYTES = 256 * 1024;
 const PREVIEW_DELTA = 'preview-delta';
 const VIEW = 'view';
 const DEFLATE = 'deflate';
+const CURSORS = 'cursors';
 /** onError code of a frame the client could not decode (the socket is closed with 4400). */
 const PROTOCOL_ERROR = 'protocol-error';
-/** The cadence of a stream without welcome.previewIntervalMs; the server's tick never goes below it. */
-const MIN_PREVIEW_INTERVAL_MS = 50;
+/** No send more often than this, whatever the settings: the board changes once a frame. */
+export const MIN_SEND_INTERVAL_MS = 16;
 /**
  * A stream silent this long restarts with a keyframe: the server ends a stream after
  * preview.timeoutMs (2 s) without input and ignores its later deltas.
@@ -154,12 +167,18 @@ const STREAM_REFRESH_MS = 1500;
 const KEYFRAME_REFRESH_MS = 5000;
 /**
  * Keyframes and sets take a token of the server's per socket bucket (limits.maxPreviewsPerSecond,
- * 30 by default, as many in a burst): this client spends at most this many per second, after a
+ * 60 by default, as many in a burst): this client spends at most this many per second, after a
  * burst of PREVIEW_TOKEN_BURST, so even frames bunched by the network fit and none is dropped.
  * A frame without a token waits for a later cadence, nothing is forgotten.
  */
-const PREVIEW_TOKEN_RATE = 20;
+const PREVIEW_TOKEN_RATE = 40;
 const PREVIEW_TOKEN_BURST = 10;
+/**
+ * A send is due this much short of its interval, as in Excalidraw's own collaboration: the board
+ * changes once a frame and two frames at 60 Hz are 33.3 ms, so a change around the interval goes at
+ * once instead of a frame later.
+ */
+export const SEND_EARLY_MS = 4;
 /**
  * A delta out of order is held this long before the stroke is hidden and a resync asked: after a
  * skipped tick the server sends the shared message (deltas past this reader's count) and then, in a
@@ -213,6 +232,8 @@ export interface SyncOptions {
   clientId: string;
   reconnectInitialDelayMs: number;
   reconnectMaxDelayMs: number;
+  /** A stroke is sent at most this often, and never more often than the server asks for or once a frame. */
+  liveDrawingIntervalMs?: number;
   /** Capabilities asked for in hello (spec-protocolo-saida.md 5.3); not sent when empty. */
   features?: string[];
   /** In [0, 1); Math.random by default. Injectable for tests. */
@@ -523,9 +544,9 @@ export class WhiteboardSyncClient {
     return this.serverTickMs;
   }
 
-  /** The stream cadence the server announced (welcome.previewIntervalMs with preview-delta); null without one. */
-  get previewIntervalMs(): number | null {
-    return this.previewCadenceMs;
+  /** The cadence of a stream: the setting, or the server's (welcome.previewIntervalMs) when it is longer. */
+  get previewIntervalMs(): number {
+    return Math.max(this.previewCadenceMs ?? 0, this.options.liveDrawingIntervalMs ?? 0, MIN_SEND_INTERVAL_MS);
   }
 
   /** The socket's tier from its last layer frame (M4); null without one. */
@@ -601,6 +622,8 @@ export class WhiteboardSyncClient {
     this.ws = null;
     this.closeGeneration();
     this.stopSession();
+    // Nobody tells where the cursors go until the next socket.
+    this.subscribed.forEach((pageId) => this.handlers.onCursors?.(pageId, [], true));
     const { bye } = this;
     this.bye = null;
     const code = event.code === CLOSE_ABNORMAL && bye ? bye.code : event.code;
@@ -698,6 +721,7 @@ export class WhiteboardSyncClient {
     // A page followed again starts with keyframes (the server sends them on subscribe).
     this.receivers.delete(pageId);
     this.clearLosses(pageId);
+    this.handlers.onCursors?.(pageId, [], true);
   }
 
   /**
@@ -712,6 +736,18 @@ export class WhiteboardSyncClient {
 
   private sendView(pageId: string, visible: boolean): void {
     if (this.features.includes(VIEW)) this.send({ t: 'view', pageId, visible });
+  }
+
+  /**
+   * This user's pointer on a page, or null when it left the board. Dropped when the server does not
+   * take cursors or the socket is congested: the next one replaces it.
+   */
+  cursor(pageId: string, at: { x: number; y: number } | null): void {
+    if (!this.ready || !this.ws || !this.features.includes(CURSORS)) return;
+    if (at && this.ws.bufferedAmount > PREVIEW_BACKLOG_BYTES) return;
+    this.send(at ? {
+      t: 'cursor', pageId, x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10,
+    } : { t: 'cursor', pageId });
   }
 
   private sendSubscribe(pageId: string): void {
@@ -832,16 +868,12 @@ export class WhiteboardSyncClient {
     });
   }
 
-  private get streamIntervalMs(): number {
-    return Math.max(this.previewCadenceMs ?? MIN_PREVIEW_INTERVAL_MS, MIN_PREVIEW_INTERVAL_MS);
-  }
-
   /** Sends the stream's pending state now when a cadence has passed since its last frame, else later. */
   private scheduleStream(id: string): void {
     const st = this.outStreams.get(id);
     if (!st || st.timer) return;
-    const wait = st.lastFrameAt + this.streamIntervalMs - Date.now();
-    if (wait <= 0) {
+    const wait = st.lastFrameAt + this.previewIntervalMs - Date.now();
+    if (wait <= SEND_EARLY_MS) {
       this.cadence(id);
       return;
     }
@@ -850,7 +882,7 @@ export class WhiteboardSyncClient {
       st.timer = null;
       // A stream ended (and maybe restarted under the same id) meanwhile owns no timer of this one.
       if (this.outStreams.get(id) === st) this.cadence(id);
-    }, Math.min(wait, this.streamIntervalMs));
+    }, Math.min(wait, this.previewIntervalMs));
   }
 
   private cadence(id: string): void {
@@ -899,6 +931,7 @@ export class WhiteboardSyncClient {
     st.lastFrameAt = Date.now();
     st.lastWriteAt = st.lastFrameAt;
     st.lastKeyframeAt = st.lastFrameAt;
+    this.handlers.onStreamSend?.();
     this.sendOn(this.ws, JSON.stringify({ t: 'preview', pageId: st.pageId, element }));
   }
 
@@ -940,6 +973,7 @@ export class WhiteboardSyncClient {
       st.latest = element;
     }
     let wrote = false;
+    if (setNow || points.length > sentPoints.length) this.handlers.onStreamSend?.();
     if (points.length > sentPoints.length) {
       this.sendOn(this.ws, JSON.stringify({
         t: 'preview', pageId, id, from: sentPoints.length, pts: encodePoints(points, sentPoints.length),
@@ -1306,6 +1340,18 @@ export class WhiteboardSyncClient {
           }
         });
         if (streamItems.length) this.applyStreamItems(pageId, streamItems);
+        break;
+      }
+      case 'cursors': {
+        const pageId = String(msg.pageId);
+        if (!this.subscribed.has(pageId) || !Array.isArray(msg.c)) break;
+        const moves: CursorMove[] = [];
+        msg.c.forEach((c: unknown) => {
+          if (!Array.isArray(c) || typeof c[0] !== 'string' || c[0] === this.selfUserId) return;
+          const [userId, x, y] = c;
+          moves.push({ userId, at: Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null });
+        });
+        if (moves.length || msg.full) this.handlers.onCursors?.(pageId, moves, !!msg.full);
         break;
       }
       case 'layer':

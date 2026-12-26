@@ -21,7 +21,9 @@ case class WhiteboardAccessSnapshotRespMsgBody(
     whiteboardEngine:           String,
     users:                      Vector[WhiteboardAccessUserVO],
     hideViewersAnnotation:      Boolean,
-    multiUserWhiteboardEnabled: Boolean
+    hideViewersCursor:          Boolean,
+    multiUserWhiteboardEnabled: Boolean,
+    recorded:                   Boolean
 )
 case class WhiteboardAccessUserVO(userId: String, role: String, presenter: Boolean, whiteboardWriteAccess: Boolean, locked: Boolean)
 
@@ -36,6 +38,18 @@ case class WhiteboardElementsCommittedEvtMsgBody(pageId: String, userId: String,
 object WhiteboardElementsCommittedRecordMsg { val NAME = "WhiteboardElementsCommittedRecordMsg" }
 case class WhiteboardElementsCommittedRecordMsg(header: BbbCoreHeaderWithMeetingId, body: WhiteboardElementsCommittedRecordMsgBody) extends BbbCoreMsg
 case class WhiteboardElementsCommittedRecordMsgBody(pageId: String, userId: String, elements: Vector[Map[String, Any]], pageRefs: Map[String, PageRef])
+
+// bbb-whiteboard-server -> apps: the cursors that moved on a page since the last message (at most one
+// message per page and tick), in page units. Sent only for a meeting whose snapshot said `recorded`.
+object WhiteboardCursorsMovedEvtMsg { val NAME = "WhiteboardCursorsMovedEvtMsg" }
+case class WhiteboardCursorsMovedEvtMsg(header: BbbCoreHeaderWithMeetingId, body: WhiteboardCursorsMovedEvtMsgBody) extends WhiteboardServerStandardMsg
+case class WhiteboardCursorsMovedEvtMsgBody(pageId: String, cursors: Vector[WhiteboardCursorVO])
+case class WhiteboardCursorVO(userId: String, x: Double, y: Double)
+
+// apps -> recorder: the same cursors with the presentation and position of their page
+object WhiteboardCursorsMovedRecordMsg { val NAME = "WhiteboardCursorsMovedRecordMsg" }
+case class WhiteboardCursorsMovedRecordMsg(header: BbbCoreHeaderWithMeetingId, body: WhiteboardCursorsMovedRecordMsgBody) extends BbbCoreMsg
+case class WhiteboardCursorsMovedRecordMsgBody(pageId: String, cursors: Vector[WhiteboardCursorVO], pageRefs: Map[String, PageRef])
 
 // apps -> bbb-whiteboard-server: a published poll result to draw on a page. x, y, width and height
 // are in page units (the bottom right corner of the page).

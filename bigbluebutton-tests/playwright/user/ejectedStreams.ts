@@ -14,7 +14,6 @@ import {
 import { enableChatPopup, enableUserJoinPopup, saveSettings } from '../notifications/util';
 import { openSettings } from '../options/util';
 import { MultiUsers } from './multiusers';
-import { drawArrow } from './util';
 
 const VICTIM = 'EjectedViewer';
 const CONTROL = 'ControlViewer';
@@ -29,9 +28,10 @@ const VICTIM_SETTLE_MS = 1000;
 /**
  * Coverage for the bbb-graphql-middleware streaming-server authorization gates.
  *
- * The four middleware-managed subscriptions are answered by the middleware rather than forwarded
- * to Hasura, so its own per-send `inMeeting()` check is what limits who receives chat messages,
- * cursor positions, notifications and talking-user names.
+ * The middleware-managed subscriptions are answered by the middleware rather than forwarded to
+ * Hasura, so its own per-send `inMeeting()` check is what limits who receives chat messages,
+ * notifications and talking-user names. The client does not subscribe to the cursor one any more
+ * (bbb-whiteboard-server sends the cursors, and closes the socket of an ejected user).
  *
  * Asserted on the wire rather than in the DOM: a removed client unmounts its app subtree and shows
  * the meeting-ended modal, so there is nothing left to observe on screen. See
@@ -68,14 +68,6 @@ export class EjectedStreams extends MultiUsers {
   private async driveChat(index: number) {
     await this.modPage.fill(e.chatBox, `stream-probe-${index}`);
     await this.modPage.waitAndClick(e.sendButton);
-  }
-
-  /**
-   * Moderator-origin cursors deliberately: cursorVisibleTo() short-circuits the viewer-cursor lock
-   * for them, so the assertion isolates the membership gate with no lock-state confound.
-   */
-  private async driveCursor() {
-    await drawArrow(this.modPage);
   }
 
   /**
@@ -311,21 +303,16 @@ export class EjectedStreams extends MultiUsers {
   async setup() {
     [this.userPage, this.victimRecorder] = await this.initRecordedViewer(VICTIM);
     [this.controlPage, this.controlRecorder] = await this.initRecordedViewer(CONTROL);
-    await this.modPage.waitAndClick(e.multiUsersWhiteboardOn).catch(() => {
-      // Only needed for viewer cursors; the moderator's own cursor is broadcast regardless, and
-      // the moderator is the cursor driver here.
-    });
   }
 
-  async chatCursorAndNotifications() {
+  async chatAndNotifications() {
     await this.setup();
     let index = 0;
-    await this.ejectedUserStopsReceivingStreams(['chat', 'cursor', 'notification'], async () => {
+    await this.ejectedUserStopsReceivingStreams(['chat', 'notification'], async () => {
       index += 1;
       await this.driveNotification();
       await this.reopenChat();
       await this.driveChat(index);
-      await this.driveCursor();
     });
   }
 

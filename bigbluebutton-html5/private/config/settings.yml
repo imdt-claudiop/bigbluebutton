@@ -1291,7 +1291,9 @@ public:
     searchBar:
       enabled: true
   whiteboard:
-    cursorInterval: 100
+    # The user's cursor is sent to others at most this often (ms). 0: once a frame. The whiteboard
+    # server groups what it gets by its own interval (tick.minMs)
+    cursorInterval: 33
     allowInfiniteWhiteboard: false
     allowInfiniteWhiteboardInBreakouts: false
     allowInfiniteWhiteboardPanForViewers: false
@@ -1316,17 +1318,19 @@ public:
     # WebSocket path of bbb-whiteboard-server, behind the client's nginx
     socketPath: /whiteboard/ws
     # In-progress element (stroke being drawn, text being typed) sent to others at most this often
-    previewIntervalMs: 50
+    # (ms). 0: once a frame. The same as cursorInterval keeps a stroke and its cursor together
+    liveDrawingIntervalMs: 33
     # Previews of other users are dropped when they get no update for this long
     previewTimeoutMs: 2000
     reconnectInitialDelayMs: 1000
     reconnectMaxDelayMs: 30000
-    # Capabilities asked of bbb-whiteboard-server in hello (telemetry, hb, batch, preview-delta, view, deflate); the
-    # server grants those it offers (protocol.offered, all six by default). view tells the server which page
+    # Capabilities asked of bbb-whiteboard-server in hello (telemetry, hb, batch, preview-delta, view, deflate, cursors); the
+    # server grants those it offers (protocol.offered, all seven by default). view tells the server which page
     # is shown, so a hidden tab costs it little. deflate lets the server send shared texts compressed once
-    # as binary frames. hb keeps an idle socket alive under the server's idle timeout. Empty: the client
+    # as binary frames. cursors sends and gets the users' cursors with the drawings; without it the board
+    # shows no cursors. hb keeps an idle socket alive under the server's idle timeout. Empty: the client
     # speaks the v1 baseline, as with servers that know none.
-    features: [telemetry, hb, batch, preview-delta, view, deflate]
+    features: [telemetry, hb, batch, preview-delta, view, deflate, cursors]
     # Freedraw strokes are simplified at commit: points closer than this distance (scene
     # units) to the line through their neighbours are dropped. 0 disables it. At 1, a dense
     # page of 5,000 elements loads with 18% less data and renders 7% faster for a late joiner.

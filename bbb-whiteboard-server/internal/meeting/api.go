@@ -66,8 +66,8 @@ type Caps struct {
 	// Granted is welcome.features; nil for a welcome without features (legacy or not negotiated).
 	Granted []string
 	// Asked: the hello carried a features array (wb_legacy_sockets counts the others).
-	Asked                                             bool
-	Telemetry, HB, Batch, PreviewDelta, View, Deflate bool
+	Asked                                                      bool
+	Telemetry, HB, Batch, PreviewDelta, View, Deflate, Cursors bool
 	// Sampled: the telemetry sample drawn for this socket (welcome.telemetry.sampled).
 	Sampled bool
 }
@@ -78,7 +78,7 @@ func CapsOf(granted []string, asked, sampled bool) Caps {
 	return Caps{
 		Granted: granted, Asked: asked, Sampled: sampled,
 		Telemetry: has("telemetry"), HB: has("hb"), Batch: has("batch"), PreviewDelta: has("preview-delta"),
-		View: has("view"), Deflate: has("deflate"),
+		View: has("view"), Deflate: has("deflate"), Cursors: has("cursors"),
 	}
 }
 

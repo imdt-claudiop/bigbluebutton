@@ -85,7 +85,11 @@ BigBlueButton 4.1 has one whiteboard, built on [Excalidraw](https://excalidraw.c
 
 #### The whiteboard server is written in Go
 
-`bbb-whiteboard-server` is a Go service. It keeps the names, port, socket path and configuration file of the earlier Node service, and runs by default with the options its load tests used: a server tick, receiver tiers, shared compression and the protocol capabilities the client asks for (batched frames, incremental previews, per-receiver views, compressed frames).
+`bbb-whiteboard-server` is a Go service. It keeps the names, port, socket path and configuration file of the earlier Node service, and runs by default with the options its load tests used: a server tick, receiver tiers, shared compression and the protocol capabilities the client asks for (batched frames, incremental previews, per-receiver views, compressed frames, cursors).
+
+Drawings leave from the memory of the service and are saved to Postgres behind, every 2 seconds, so a slow database does not delay them; `persistence.deliverBeforeCommit: false` goes back to saving first. The cursors of the users who may draw go through the service too, in the same message as the drawings of each tick, instead of one GraphQL message per movement and receiver. A cursor now disappears when its user's pointer leaves the board.
+
+Everyone gets strokes and cursors at the same pace, together, about 30 times a second as in Excalidraw's own collaboration, and at once while few people draw. Three settings, in milliseconds, control it: `public.whiteboard.cursorInterval` and `public.excalidrawWhiteboard.liveDrawingIntervalMs` (how often a client sends its cursor and the drawing in progress; 0 is once a frame), and `tick.minMs` of `bbb-whiteboard-server` (the shortest time between two messages to a user, longer under load; 0 sends what comes at once, which costs several times more with many people drawing).
 
 #### Toolbar and behaviour
 

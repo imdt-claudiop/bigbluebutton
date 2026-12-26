@@ -84,16 +84,6 @@ export const PRESENTATION_REMOVE = gql`
   }
 `;
 
-export const PRESENTATION_PUBLISH_CURSOR = gql`
-  mutation PresentationPublishCursor($whiteboardId: String!, $xPercent: Float!, $yPercent: Float!) {
-    presentationPublishCursor(
-      whiteboardId: $whiteboardId,
-      xPercent: $xPercent,
-      yPercent: $yPercent,
-    )
-  }
-`;
-
 export const PRESENTATION_SET_PAGE_INFINITE_WHITEBOARD = gql`
   mutation PresentationSetPageInfiniteWhiteboard($pageId: String!, $infiniteWhiteboard: Boolean!) {
     presentationSetPageInfiniteWhiteboard(
@@ -143,7 +133,6 @@ export default {
   PRESENTATION_EXPORT,
   PRESENTATION_SET_CURRENT,
   PRESENTATION_REMOVE,
-  PRESENTATION_PUBLISH_CURSOR,
   PRESENTATION_SET_PAGE_INFINITE_WHITEBOARD,
   PRESENTATION_SET_FIT_TO_WIDTH,
 };

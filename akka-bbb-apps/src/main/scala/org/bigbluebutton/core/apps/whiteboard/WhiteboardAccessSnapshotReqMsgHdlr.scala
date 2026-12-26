@@ -28,7 +28,9 @@ trait WhiteboardAccessSnapshotReqMsgHdlr {
       whiteboardEngine = "excalidraw",
       users = users,
       hideViewersAnnotation = permissions.hideViewersAnnotation,
-      multiUserWhiteboardEnabled = MeetingStatus2x.multiUserWhiteboardEnabled(liveMeeting.status)
+      hideViewersCursor = permissions.hideViewersCursor,
+      multiUserWhiteboardEnabled = MeetingStatus2x.multiUserWhiteboardEnabled(liveMeeting.status),
+      recorded = liveMeeting.props.recordProp.record || liveMeeting.props.recordProp.keepEvents
     )
     outGW.send(BbbCommonEnvCoreMsg(envelope, WhiteboardAccessSnapshotRespMsg(header, body)))
   }

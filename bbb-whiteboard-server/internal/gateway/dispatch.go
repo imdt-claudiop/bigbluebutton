@@ -41,6 +41,7 @@ func (c *conn) dispatch() {
 	d := &dispatcher{c: c, sess: sess, subscribed: map[string]bool{},
 		commits:  NewTokenBucket(c.srv.opts.MaxCommitsPerSecond, now),
 		previews: NewTokenBucket(c.srv.opts.MaxPreviewsPerSecond, now),
+		cursors:  NewTokenBucket(c.srv.opts.MaxCursorsPerSecond, now),
 	}
 	for {
 		c.inMu.Lock()
@@ -73,6 +74,7 @@ type dispatcher struct {
 	helloed  bool
 	commits  *TokenBucket
 	previews *TokenBucket
+	cursors  *TokenBucket
 	// subscribed: the pages this socket posted a subscribe for (and no unsubscribe since).
 	subscribed map[string]bool
 
@@ -137,6 +139,14 @@ func (d *dispatcher) handle(in inbound) error {
 		return d.post(meeting.Inbound{Msg: m, RateLimited: limited})
 	case "preview":
 		return d.preview(in)
+	case "cursor":
+		if d.caps.Cursors {
+			// Over the rate a move is dropped (the next one replaces it), a pointer that left is not.
+			if !m.Dropped && (!m.On || d.cursors.Take(d.c.srv.clk.Now())) {
+				d.sess.Cursor(m.PageID, m.X, m.Y, m.On)
+			}
+			return nil
+		}
 	case "previewResync":
 		if d.caps.PreviewDelta {
 			d.resync(m)

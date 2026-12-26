@@ -136,6 +136,10 @@ type FlusherConfig struct {
 	FlushMaxRows  int           // persistence.flushMaxRows
 	RetryDelay    time.Duration // persistence.retryDelayMs
 	MaxQueuedRows int           // persistence.maxQueuedRows
+	// WriteBehind (persistence.deliverBeforeCommit): nobody waits for a flush, so FlushInterval is
+	// long. A flush that leaves FlushMaxRows rows or more queued (after an outage) is followed by
+	// another at once, instead of one per interval.
+	WriteBehind bool
 }
 
 // PageElements is one page of the loopback route: the live elements in seq order.
@@ -151,4 +155,13 @@ type Store struct {
 	*PG
 	*Flusher
 	*Tracker
+}
+
+// WhenPersisted is Tracker.WhenPersisted, asking the flusher not to wait for its next tick when the
+// seq is not committed yet (the loopback reads what it returns).
+func (s Store) WhenPersisted(ctx context.Context, meetingID string, seq int64) error {
+	if cur, ok := s.Tracker.PersistedSeq(meetingID); ok && cur < seq {
+		s.Flusher.Hurry()
+	}
+	return s.Tracker.WhenPersisted(ctx, meetingID, seq)
 }

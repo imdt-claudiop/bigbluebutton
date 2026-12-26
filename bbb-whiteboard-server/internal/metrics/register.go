@@ -89,7 +89,7 @@ func one(values ...string) []string { return values }
 // the others appear when observed.
 func seriesAtIdle() {
 	tiers := tierLabels
-	parts := []string{"page", "elements", "previews", "ack", "seq"}
+	parts := []string{"page", "elements", "previews", "ack", "cursors", "seq"}
 	counters(Commits, one("applied", "duplicate", "rate-limited"))
 	Changes.With("accepted", "")
 	StageSeconds.With("parse", "")

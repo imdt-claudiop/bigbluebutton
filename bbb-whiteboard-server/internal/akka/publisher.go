@@ -147,6 +147,20 @@ type CommittedBody struct {
 	LineSeparators []bool `json:"-"`
 }
 
+// CursorsBody is the body of WhiteboardCursorsMovedEvtMsg: the last position of each cursor that moved
+// on the page in one tick, in page units.
+type CursorsBody struct {
+	PageID  string       `json:"pageId"`
+	Cursors []CursorBody `json:"cursors"`
+}
+
+// CursorBody is one cursor of a CursorsBody.
+type CursorBody struct {
+	UserID string  `json:"userId"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+}
+
 // SnapshotReqBody is the body of WhiteboardAccessSnapshotReqMsg.
 type SnapshotReqBody struct {
 	RequestID string `json:"requestId"`

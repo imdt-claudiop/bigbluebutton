@@ -22,6 +22,7 @@ func FlusherConfigFrom(c *config.Config) FlusherConfig {
 		FlushMaxRows:  p.FlushMaxRows,
 		RetryDelay:    time.Duration(p.RetryDelayMs) * time.Millisecond,
 		MaxQueuedRows: p.MaxQueuedRows,
+		WriteBehind:   p.DeliverBeforeCommit,
 	}
 }
 
@@ -34,7 +35,7 @@ func FlusherConfigFrom(c *config.Config) FlusherConfig {
 //   - A flush starts on a tick of the ticker with a non-empty queue, or when a Write brings the
 //     queued rows to FlushMaxRows or more while no flush runs and the store is not failing. It never
 //     starts right after a flush ends: what is left waits for the next tick (or the next Write that
-//     reaches FlushMaxRows).
+//     reaches FlushMaxRows), but for WriteBehind with FlushMaxRows rows or more left and for Hurry.
 //   - In a flush the latest row per (meeting, element) wins (one statement may not update a row
 //     twice); last_seq is the largest Seq per meeting among the writes taken.
 //   - Success: Tracker.MarkPersisted and Listener.Persisted for each meeting of the flush, the
@@ -71,6 +72,8 @@ type Flusher struct {
 	// arrives after a flush must not start another one at once).
 	kickPending bool
 	draining    int
+	// hurry is how many writes at the head of the queue somebody waits for (Hurry).
+	hurry int
 	// notified are the meetings told in the current outage.
 	notified map[string]bool
 	// flushed is closed and replaced at the end of every flush (Drain waits on it).
@@ -197,6 +200,18 @@ func (f *Flusher) Drain(ctx context.Context) bool {
 	}
 }
 
+// Hurry flushes what is queued now without waiting for the ticker (the end of a meeting, a loopback
+// read). Never blocks; while the store fails the retries go on as usual.
+func (f *Flusher) Hurry() {
+	f.mu.Lock()
+	f.hurry = len(f.queue)
+	wake := f.hurry > 0
+	f.mu.Unlock()
+	if wake {
+		f.wake()
+	}
+}
+
 // Run flushes until ctx is done, then returns ctx.Err() (a flush in progress is cancelled; use
 // Drain first to write what is queued).
 func (f *Flusher) Run(ctx context.Context) error {
@@ -231,7 +246,7 @@ func (f *Flusher) Run(ctx context.Context) error {
 		case <-f.kick:
 			f.mu.Lock()
 			start = !f.failing && len(f.queue) > 0 &&
-				((f.kickPending && f.rows >= f.cfg.FlushMaxRows) || f.draining > 0)
+				((f.kickPending && f.rows >= f.cfg.FlushMaxRows) || f.draining > 0 || f.hurry > 0)
 			f.mu.Unlock()
 		}
 		if !start {
@@ -254,7 +269,9 @@ func (f *Flusher) Run(ctx context.Context) error {
 		default:
 		}
 		f.mu.Lock()
-		again := ok && f.draining > 0 && len(f.queue) > 0
+		backlog := f.cfg.WriteBehind && f.rows >= f.cfg.FlushMaxRows
+		f.kickPending = f.kickPending || (ok && backlog)
+		again := ok && len(f.queue) > 0 && (f.draining > 0 || f.hurry > 0 || backlog)
 		f.mu.Unlock()
 		if again {
 			f.wake()
@@ -312,6 +329,7 @@ func (f *Flusher) flush(ctx context.Context) bool {
 			f.queuedAt = nil
 		}
 		f.rows -= rows
+		f.hurry = max(0, f.hurry-n)
 		f.failing = false
 		clear(f.notified)
 	} else if ctx.Err() == nil {

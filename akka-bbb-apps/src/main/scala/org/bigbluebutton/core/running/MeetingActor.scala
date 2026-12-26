@@ -464,6 +464,7 @@ class MeetingActor(
       case m: ClientToServerLatencyTracerMsg => handleClientToServerLatencyTracerMsg(m)
       case m: WhiteboardAccessSnapshotReqMsg => handleWhiteboardAccessSnapshotReqMsg(m)
       case m: WhiteboardElementsCommittedEvtMsg => handleWhiteboardElementsCommittedEvtMsg(m)
+      case m: WhiteboardCursorsMovedEvtMsg => handleWhiteboardCursorsMovedEvtMsg(m)
       case m: CheckRunningAndRecordingVoiceConfEvtMsg => handleCheckRunningAndRecordingVoiceConfEvtMsg(m)
       case _ => handleMessageThatAffectsInactivity(msg)
     }
@@ -480,6 +481,18 @@ class MeetingActor(
     val body = WhiteboardElementsCommittedRecordMsgBody(m.body.pageId, m.body.userId, m.body.elements,
       PresentationPodsApp.pageRefsFor(state, Seq(m.body.pageId)))
     outGW.recordOnly(BbbCommonEnvCoreMsg(envelope, WhiteboardElementsCommittedRecordMsg(header, body)))
+  }
+
+  // The cursors of bbb-whiteboard-server only matter to the recording: the clients got them from there.
+  private def handleWhiteboardCursorsMovedEvtMsg(m: WhiteboardCursorsMovedEvtMsg): Unit = {
+    if (PresentationPodsApp.pageBelongsToMeeting(state, m.body.pageId)) {
+      val routing = collection.immutable.HashMap("sender" -> "bbb-apps-akka")
+      val envelope = BbbCoreEnvelope(WhiteboardCursorsMovedRecordMsg.NAME, routing)
+      val header = BbbCoreHeaderWithMeetingId(WhiteboardCursorsMovedRecordMsg.NAME, m.header.meetingId)
+      val body = WhiteboardCursorsMovedRecordMsgBody(m.body.pageId, m.body.cursors,
+        PresentationPodsApp.pageRefsFor(state, Seq(m.body.pageId)))
+      outGW.recordOnly(BbbCommonEnvCoreMsg(envelope, WhiteboardCursorsMovedRecordMsg(header, body)))
+    }
   }
 
   private def handleMessageThatAffectsInactivity(msg: BbbCommonEnvCoreMsg): Unit = {

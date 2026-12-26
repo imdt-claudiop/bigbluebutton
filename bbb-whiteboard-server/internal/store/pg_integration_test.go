@@ -375,6 +375,27 @@ func TestIntegrationFlushAndReload(t *testing.T) {
 	}
 }
 
+// TestIntegrationEnsureMeetingNewAndAdvanceSeq: what a load with deliverBeforeCommit reads and writes.
+func TestIntegrationEnsureMeetingNewAndAdvanceSeq(t *testing.T) {
+	pg := openPG(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	meeting := newMeetingID("gap")
+	for i, want := range []bool{true, false} {
+		if created, err := pg.EnsureMeetingNew(ctx, meeting); err != nil || created != want {
+			t.Fatalf("EnsureMeetingNew, call %d: %v, %v, want %v", i+1, created, err, want)
+		}
+	}
+	for _, step := range []struct{ to, want int64 }{{100, 100}, {40, 100}} {
+		if err := pg.AdvanceSeq(ctx, meeting, step.to); err != nil {
+			t.Fatalf("AdvanceSeq(%d): %v", step.to, err)
+		}
+		if _, last, err := pg.LoadMeeting(ctx, meeting); err != nil || last != step.want {
+			t.Fatalf("last_seq %d (%v) after AdvanceSeq(%d), want %d", last, err, step.to, step.want)
+		}
+	}
+}
+
 func TestIntegrationFlushIsOneTransaction(t *testing.T) {
 	pg := openPG(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -827,7 +827,7 @@ export interface Whiteboard {
 
 export interface ExcalidrawWhiteboard {
   socketPath: string
-  previewIntervalMs: number
+  liveDrawingIntervalMs: number
   previewTimeoutMs: number
   reconnectInitialDelayMs: number
   reconnectMaxDelayMs: number

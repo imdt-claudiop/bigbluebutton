@@ -230,7 +230,7 @@ var (
 
 	// ---- V-P, M6 ----
 
-	UnpersistedAnnounce = counter("wb_unpersisted_announce_total", "Page or tick frames that would announce a seq above the one committed in Postgres (the guard; must stay 0)")
+	UnpersistedAnnounce = counter("wb_unpersisted_announce_total", "Page or tick frames that would announce a seq above the one that may leave: committed in Postgres, or merged with persistence.deliverBeforeCommit (the guard; must stay 0)")
 	CatchupSharedRatio  = gauge("wb_catchup_shared_ratio", "Full page answers of the last 60 s served from a shared snapshot: shared / (built + shared), 0 without any") // RecordSnapshot
 	CatchupSnapshots    = counterVec("wb_catchup_snapshot_total", "Element lists of full page answers, by result: built, or shared", "result")
 	TombstonesResident  = gauge("wb_tombstones_resident", "Tombstones (deleted elements) held in memory") // Sources

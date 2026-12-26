@@ -291,13 +291,13 @@ func Problems(c config.Lifecycle) []string {
 }
 
 // Offer is the part of protocol.offered this server can grant now (onHello of connection.ts): batch,
-// preview-delta, view and deflate need the tick; view needs the tiers; deflate needs compress.mode
+// preview-delta, view, deflate and cursors need the tick; view needs the tiers; deflate needs compress.mode
 // shared. Order and duplicates of offered are kept (GrantFeatures removes duplicates).
 func Offer(offered []string, tick, tiers, sharedCompression bool) []string {
 	out := make([]string, 0, len(offered))
 	for _, f := range offered {
 		switch {
-		case !tick && (f == "batch" || f == "preview-delta" || f == "view" || f == "deflate"):
+		case !tick && (f == "batch" || f == "preview-delta" || f == "view" || f == "deflate" || f == "cursors"):
 		case !tiers && f == "view":
 		case !sharedCompression && f == "deflate":
 		default:

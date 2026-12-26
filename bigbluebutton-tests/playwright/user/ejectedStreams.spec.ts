@@ -13,7 +13,7 @@ const SPEC_TIMEOUT = ELEMENT_WAIT_EXTRA_LONG_TIME * 16;
 // middleware-managed subscriptions. Asserted on WebSocket frames rather than in the DOM, because a
 // removed client has already unmounted its app subtree and has nowhere to render them.
 test.describe.parallel('Ejected user GraphQL streams', { tag: '@ci' }, () => {
-  test('Ejected user stops receiving chat, cursor and notification streams', async ({
+  test('Ejected user stops receiving chat and notification streams', async ({
     browser,
     context,
     page,
@@ -23,7 +23,7 @@ test.describe.parallel('Ejected user GraphQL streams', { tag: '@ci' }, () => {
     test.setTimeout(SPEC_TIMEOUT);
     const ejected = new EjectedStreams(browser, context);
     await ejected.initModPage(page, { testInfo });
-    await ejected.chatCursorAndNotifications();
+    await ejected.chatAndNotifications();
   });
 
   test(

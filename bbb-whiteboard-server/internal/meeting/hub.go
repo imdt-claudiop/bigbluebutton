@@ -28,6 +28,11 @@ type hub struct {
 	latest      map[string]*latestPage
 	latestOrder []string
 
+	// cursors are the cursors of each page, cursorPages the pages where some changed since the last
+	// tick, in order (cursors.go).
+	cursors     map[string]*pageCursors
+	cursorPages []string
+
 	// resyncs are the previewResync asks since the last tick, per peer and page.
 	resyncs []resyncAsk
 	// wake is called when something is pending for the next tick.
@@ -59,7 +64,7 @@ func newHub(opts preview.Options, now func() time.Time) *hub {
 	return &hub{
 		opts: opts, now: now,
 		pages: map[string]*preview.PagePreviews[*peerState]{}, touched: map[string]time.Time{},
-		latest: map[string]*latestPage{},
+		latest: map[string]*latestPage{}, cursors: map[string]*pageCursors{},
 	}
 }
 
@@ -76,6 +81,7 @@ func (h *hub) page(pageID string) *preview.PagePreviews[*peerState] {
 
 // touch marks the page's streams changed. Under mu.
 func (h *hub) touch(pageID string, now time.Time) {
+	h.wakeUp()
 	if _, ok := h.touched[pageID]; ok {
 		return
 	}
@@ -215,7 +221,7 @@ func (h *hub) released(pageID string, ids []string, author string, receivedAt ti
 
 // pending says the hub has something for the next tick. Under mu.
 func (h *hub) pending() bool {
-	return len(h.touched) > 0 || len(h.latest) > 0 || len(h.resyncs) > 0 || h.live()
+	return len(h.touched) > 0 || len(h.latest) > 0 || len(h.cursorPages) > 0 || len(h.resyncs) > 0 || h.live()
 }
 
 // live says some page has a live stream (the tick sweeps them). Under mu.
@@ -254,5 +260,12 @@ func (h *hub) dropPage(pageID string) {
 				break
 			}
 		}
+	}
+}
+
+// wakeUp says that something waits for the next tick (wake never blocks).
+func (h *hub) wakeUp() {
+	if h.wake != nil {
+		h.wake()
 	}
 }

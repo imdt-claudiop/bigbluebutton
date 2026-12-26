@@ -969,7 +969,7 @@ export const meetingClientSettingsInitialValues: MeetingClientSettings = {
     },
     excalidrawWhiteboard: {
       socketPath: '/whiteboard/ws',
-      previewIntervalMs: 50,
+      liveDrawingIntervalMs: 33,
       previewTimeoutMs: 2000,
       reconnectInitialDelayMs: 1000,
       reconnectMaxDelayMs: 30000,
@@ -1019,7 +1019,7 @@ export const meetingClientSettingsInitialValues: MeetingClientSettings = {
       },
     },
     whiteboard: {
-      cursorInterval: 100,
+      cursorInterval: 33,
       maxNumberOfAnnotations: 300,
       maxNumberOfActiveUsers: 25,
       slideSwapDecodeTimeoutMs: 250,

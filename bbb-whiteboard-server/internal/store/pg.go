@@ -210,8 +210,22 @@ func (p *PG) Flush(ctx context.Context, rows []FlushRow, meetings []MeetingSeq) 
 // EnsureMeeting is ensureMeeting: INSERT wb_meeting (meeting_id, protocol) ON CONFLICT DO UPDATE SET
 // ended_at = NULL.
 func (p *PG) EnsureMeeting(ctx context.Context, meetingID string) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO wb_meeting (meeting_id, protocol) VALUES ($1, $2)
-       ON CONFLICT (meeting_id) DO UPDATE SET ended_at = NULL`, meetingID, Protocol)
+	_, err := p.EnsureMeetingNew(ctx, meetingID)
+	return err
+}
+
+// EnsureMeetingNew is EnsureMeeting, telling whether it made the row: false for a meeting some
+// process loaded before.
+func (p *PG) EnsureMeetingNew(ctx context.Context, meetingID string) (created bool, err error) {
+	// xmax is 0 on a row this statement inserted and the locking transaction on one it updated.
+	err = p.pool.QueryRow(ctx, `INSERT INTO wb_meeting (meeting_id, protocol) VALUES ($1, $2)
+       ON CONFLICT (meeting_id) DO UPDATE SET ended_at = NULL RETURNING xmax = 0`, meetingID, Protocol).Scan(&created)
+	return created, err
+}
+
+// AdvanceSeq raises wb_meeting.last_seq to at least seq, committed when it returns.
+func (p *PG) AdvanceSeq(ctx context.Context, meetingID string, seq int64) error {
+	_, err := p.pool.Exec(ctx, "UPDATE wb_meeting SET last_seq = GREATEST(last_seq, $2) WHERE meeting_id = $1", meetingID, seq)
 	return err
 }
 

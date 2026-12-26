@@ -80,7 +80,7 @@ func (l *tickLoop) take() (ms float64, frames int64, ok bool) {
 // runTicks runs the tick loop until ctx is done.
 func (r *Registry) runTicks(ctx context.Context) {
 	l := r.loop
-	period := l.clock.TickMs()
+	period := l.clock.LoopMs()
 	t := r.deps.Clock.NewTicker(time.Duration(period) * time.Millisecond)
 	defer func() { t.Stop() }()
 	var last time.Time
@@ -96,7 +96,7 @@ func (r *Registry) runTicks(ctx context.Context) {
 		if ms, frames, ok := l.take(); ok {
 			l.clock.Observe(ms, int(frames))
 			metrics.TickDurationSeconds.Observe(ms / 1000)
-			metrics.TickBudgetRatio.Set(ms / float64(l.clock.TickMs()))
+			metrics.TickBudgetRatio.Set(ms / float64(l.clock.LoopMs()))
 		} else {
 			metrics.TickBudgetRatio.Set(0)
 		}
@@ -124,8 +124,8 @@ func (r *Registry) runTicks(ctx context.Context) {
 				metrics.TickOverruns.Inc()
 			}
 		}
-		if ms != period {
-			period = ms
+		if loop := l.clock.LoopMs(); loop != period {
+			period = loop
 			t.Stop()
 			t = r.deps.Clock.NewTicker(time.Duration(period) * time.Millisecond)
 		}

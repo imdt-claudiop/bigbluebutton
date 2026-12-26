@@ -35,6 +35,7 @@ type Access struct {
 	users map[string]*UserAccess
 
 	HideViewersAnnotation      bool
+	HideViewersCursor          bool
 	MultiUserWhiteboardEnabled bool
 }
 
@@ -146,6 +147,19 @@ func (a *Access) IsVisibleTo(createdBy, recipient string) bool {
 	}
 	author, ok := a.users[createdBy]
 	return ok && (author.Role == Moderator || author.Presenter)
+}
+
+// HidesCursorsFor: a locked viewer under hideViewersCursor sees only the moderators' and the
+// presenter's cursors.
+func (a *Access) HidesCursorsFor(userID string) bool {
+	u, ok := a.users[userID]
+	return ok && a.HideViewersCursor && u.Role != Moderator && !u.Presenter && u.Locked
+}
+
+// CursorShownToLocked says whether a locked viewer under hideViewersCursor sees the user's cursor.
+func (a *Access) CursorShownToLocked(userID string) bool {
+	u, ok := a.users[userID]
+	return ok && (u.Role == Moderator || u.Presenter)
 }
 
 // PermissionsFor is what the user is told of their rights.

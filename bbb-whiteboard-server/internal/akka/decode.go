@@ -26,7 +26,10 @@ type Snapshot struct {
 	WhiteboardEngine           string         `json:"whiteboardEngine"`
 	Users                      []SnapshotUser `json:"users"`
 	HideViewersAnnotation      bool           `json:"hideViewersAnnotation"`
+	HideViewersCursor          bool           `json:"hideViewersCursor"`
 	MultiUserWhiteboardEnabled bool           `json:"multiUserWhiteboardEnabled"`
+	// Recorded: the meeting is recorded, so akka-apps wants its cursors (CursorsMoved).
+	Recorded bool `json:"recorded"`
 }
 
 // decodeSnapshot reads a snapshot response body; wrong typed fields are zero.
@@ -35,7 +38,9 @@ func decodeSnapshot(body map[string]any) Snapshot {
 		RequestID:                  stringField(body, "requestId"),
 		WhiteboardEngine:           stringField(body, "whiteboardEngine"),
 		HideViewersAnnotation:      flag(body, "hideViewersAnnotation"),
+		HideViewersCursor:          flag(body, "hideViewersCursor"),
 		MultiUserWhiteboardEnabled: flag(body, "multiUserWhiteboardEnabled"),
+		Recorded:                   flag(body, "recorded"),
 	}
 	if users, ok := body["users"].([]any); ok {
 		s.Users = make([]SnapshotUser, len(users))
@@ -75,8 +80,9 @@ type (
 		UserID string
 		Locked bool
 	}
-	// LockSettingsEvent is LockSettingsInMeetingChangedEvtMsg (body.hideViewersAnnotation).
-	LockSettingsEvent struct{ HideViewersAnnotation bool }
+	// LockSettingsEvent is LockSettingsInMeetingChangedEvtMsg (body.hideViewersAnnotation,
+	// body.hideViewersCursor).
+	LockSettingsEvent struct{ HideViewersAnnotation, HideViewersCursor bool }
 	// JoinedEvent is UserJoinedMeetingEvtMsg (body.intId, body.role, body.presenter, body.locked).
 	JoinedEvent struct {
 		UserID, Role      string
@@ -123,7 +129,7 @@ func Decode(m Message) Event {
 	case UserLocked:
 		return LockedEvent{UserID: str(b, "userId"), Locked: flag(b, "locked")}
 	case LockSettings:
-		return LockSettingsEvent{HideViewersAnnotation: flag(b, "hideViewersAnnotation")}
+		return LockSettingsEvent{HideViewersAnnotation: flag(b, "hideViewersAnnotation"), HideViewersCursor: flag(b, "hideViewersCursor")}
 	case UserJoined:
 		return JoinedEvent{UserID: str(b, "intId"), Role: str(b, "role"), Presenter: flag(b, "presenter"), Locked: flag(b, "locked")}
 	case UserLeft:

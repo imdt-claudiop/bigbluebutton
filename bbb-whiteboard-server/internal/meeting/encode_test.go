@@ -143,6 +143,7 @@ func TestOptionsFrom(t *testing.T) {
 	}
 	got := meeting.OptionsFrom(c)
 	want := testOptions()
+	want.DeliverBeforeCommit, want.SeqGap = true, 100000
 	// The protocol section (B4) is checked by its own tests; this one is about the B2 fields.
 	wantProtocol, _ := meeting.ProtocolOptionsFrom(c)
 	if !reflect.DeepEqual(got.Protocol, wantProtocol) {

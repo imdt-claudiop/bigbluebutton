@@ -93,7 +93,7 @@ func TestGrantFeaturesPure(t *testing.T) {
 // --- Offer: what the server can grant now (the filter of onHello) ---
 
 func TestOffer(t *testing.T) {
-	all := []string{"telemetry", "hb", "batch", "preview-delta", "view", "deflate"}
+	all := []string{"telemetry", "hb", "batch", "preview-delta", "view", "deflate", "cursors"}
 	cases := []struct {
 		name                string
 		offered             []string
@@ -102,9 +102,9 @@ func TestOffer(t *testing.T) {
 	}{
 		{"tick off keeps only the M0 capabilities", all, false, false, false, []string{"telemetry", "hb"}},
 		{"tick off, tiers and shared on, still nothing of M2 to M5", all, false, true, true, []string{"telemetry", "hb"}},
-		{"tick on: batch and preview-delta", all, true, false, false, []string{"telemetry", "hb", "batch", "preview-delta"}},
-		{"tick and tiers: view", all, true, true, false, []string{"telemetry", "hb", "batch", "preview-delta", "view"}},
-		{"tick and shared compression: deflate", all, true, false, true, []string{"telemetry", "hb", "batch", "preview-delta", "deflate"}},
+		{"tick on: batch, preview-delta and cursors", all, true, false, false, []string{"telemetry", "hb", "batch", "preview-delta", "cursors"}},
+		{"tick and tiers: view", all, true, true, false, []string{"telemetry", "hb", "batch", "preview-delta", "view", "cursors"}},
+		{"tick and shared compression: deflate", all, true, false, true, []string{"telemetry", "hb", "batch", "preview-delta", "deflate", "cursors"}},
 		{"everything", all, true, true, true, all},
 		{"order and duplicates of offered are kept", []string{"hb", "batch", "hb", "telemetry"}, true, false, false, []string{"hb", "batch", "hb", "telemetry"}},
 		{"unknown names pass through (grantFeatures matches them only when asked)", []string{"foo", "view"}, false, false, false, []string{"foo"}},

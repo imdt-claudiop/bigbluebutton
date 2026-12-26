@@ -142,6 +142,7 @@ func (a *actor) unsubscribe(ps *peerState, pageID string) {
 	}
 	if a.tk != nil {
 		a.unsubscribedTick(ps, pageID)
+		a.hub.dropCursors(pageID, ps)
 	}
 	a.tierChanged(ps)
 	a.publishView()

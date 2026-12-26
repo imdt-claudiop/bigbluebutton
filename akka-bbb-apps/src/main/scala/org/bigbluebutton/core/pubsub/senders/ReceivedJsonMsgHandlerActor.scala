@@ -162,6 +162,8 @@ class ReceivedJsonMsgHandlerActor(
         routeWhiteboardServerMsg[WhiteboardAccessSnapshotReqMsg](envelope, jsonNode)
       case WhiteboardElementsCommittedEvtMsg.NAME =>
         routeWhiteboardServerMsg[WhiteboardElementsCommittedEvtMsg](envelope, jsonNode)
+      case WhiteboardCursorsMovedEvtMsg.NAME =>
+        routeWhiteboardServerMsg[WhiteboardCursorsMovedEvtMsg](envelope, jsonNode)
       // TODO(4.1 etherpad removal, #25720)
       case PadUpdatePubMsg.NAME =>
         routeGenericMsg[PadUpdatePubMsg](envelope, jsonNode)

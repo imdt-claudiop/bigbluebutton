@@ -81,6 +81,7 @@ class RedisRecorderActor(
       // Whiteboard
       case m: SendCursorPositionEvtMsg              => handleSendCursorPositionEvtMsg(m)
       case m: WhiteboardElementsCommittedRecordMsg  => handleWhiteboardElementsCommittedRecordMsg(m)
+      case m: WhiteboardCursorsMovedRecordMsg       => handleWhiteboardCursorsMovedRecordMsg(m)
 
       // User
       case m: UserJoinedMeetingEvtMsg               => handleUserJoinedMeetingEvtMsg(m)
@@ -347,17 +348,27 @@ class RedisRecorderActor(
     pageRefs.getOrElse(whiteboardId, PageRef("", 0))
 
   private def handleSendCursorPositionEvtMsg(msg: SendCursorPositionEvtMsg) {
-    val ev = new WhiteboardCursorMoveRecordEvent()
-    ev.setMeetingId(msg.header.meetingId)
     val pageRef = pageRefOf(msg.body.pageRefs, msg.body.whiteboardId)
+    recordCursor(msg.header.meetingId, pageRef, msg.body.whiteboardId, msg.header.userId, msg.body.xPercent, msg.body.yPercent)
+  }
+
+  // Cursors of bbb-whiteboard-server: one event each, as when they came one by one
+  private def handleWhiteboardCursorsMovedRecordMsg(msg: WhiteboardCursorsMovedRecordMsg) {
+    val pageRef = pageRefOf(msg.body.pageRefs, msg.body.pageId)
+    msg.body.cursors.foreach(c => recordCursor(msg.header.meetingId, pageRef, msg.body.pageId, c.userId, c.x, c.y))
+  }
+
+  private def recordCursor(meetingId: String, pageRef: PageRef, whiteboardId: String, userId: String, x: Double, y: Double) {
+    val ev = new WhiteboardCursorMoveRecordEvent()
+    ev.setMeetingId(meetingId)
     ev.setPresentation(pageRef.presentationId)
     ev.setPageNumber(pageRef.pageNum)
-    ev.setWhiteboardId(msg.body.whiteboardId)
-    ev.setUserId(msg.header.userId)
-    ev.setXPercent(msg.body.xPercent)
-    ev.setYPercent(msg.body.yPercent)
+    ev.setWhiteboardId(whiteboardId)
+    ev.setUserId(userId)
+    ev.setXPercent(x)
+    ev.setYPercent(y)
 
-    record(msg.header.meetingId, ev.toMap.asJava)
+    record(meetingId, ev.toMap.asJava)
   }
 
   private def handleWhiteboardElementsCommittedRecordMsg(msg: WhiteboardElementsCommittedRecordMsg) {

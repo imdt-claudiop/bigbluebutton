@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"bbb-whiteboard-server/internal/akka"
+	"bbb-whiteboard-server/internal/clock"
 	"bbb-whiteboard-server/internal/frame"
 	"bbb-whiteboard-server/internal/metrics"
 	"bbb-whiteboard-server/internal/model"
@@ -93,6 +94,8 @@ type peerState struct {
 	lastLayer tiers.Tier
 	layerSet  bool
 	ts        *sockState
+	// cursorsLocked: a locked viewer under hideViewersCursor (refreshCursors keeps it).
+	cursorsLocked bool
 }
 
 func (ps *peerState) subscribe(pageID string) {
@@ -155,6 +158,8 @@ type actor struct {
 	access *model.Access
 	board  *model.Board
 	log    *slog.Logger
+	// recorded: the meeting is recorded, so its cursors are reported to akka-apps.
+	recorded bool
 
 	mailbox    chan any
 	persistSig chan struct{}
@@ -176,8 +181,12 @@ type actor struct {
 	backlog    []akka.Message
 	forwarding bool
 
-	peers     []*peerState
-	sentSeq   int64
+	peers   []*peerState
+	sentSeq int64
+	// lostFrom and lostTo are the gap of a meeting loaded again with DeliverBeforeCommit: a client
+	// whose seq is in (lostFrom, lostTo] saw changes a crashed process never saved. Both 0: no gap.
+	lostFrom  int64
+	lostTo    int64
 	releases  []releaseEntry
 	pageLoads map[string][]*loadJob
 	ending    bool
@@ -199,6 +208,14 @@ type actor struct {
 	censusAt time.Time
 	// lastTickNo is the registry's tick number of this actor's last tick (dueTickNo).
 	lastTickNo uint64
+	// quietSig, quietTimer and nextFree pace a meeting under tick.sendWhenQuiet (quiet.go).
+	quietSig   chan struct{}
+	quietTimer clock.Timer
+	// nextFree is when the messages sent so far have used up their ticks.
+	nextFree time.Time
+	// recCursors and recCursorsAt pace the cursors of the recording (cursors.go).
+	recCursors   []recordedCursors
+	recCursorsAt time.Time
 }
 
 // censusSnap is what /metrics reads of one meeting, taken on the actor.
@@ -236,6 +253,7 @@ func newActor(r *Registry, id string, access *model.Access) *actor {
 	if pr.Tick.Enabled {
 		a.tk = newTickState()
 	}
+	a.initQuiet()
 	return a
 }
 
@@ -411,8 +429,15 @@ func (a *actor) run() {
 		case m := <-a.mailbox:
 			a.handle(m)
 			a.takeCensus(false)
+			a.sendIfQuiet()
 		case <-a.persistSig:
 			a.release()
+			a.sendIfQuiet()
+		case <-a.quietSig:
+			a.sendPaced()
+		case <-a.quietC():
+			a.quietTimer = nil
+			a.sendNow()
 		case <-a.failSig:
 			if a.storageFailed.Swap(false) {
 				frame := EncodeError(CodeStorageFailed, "changes are kept and retried")
@@ -422,8 +447,13 @@ func (a *actor) run() {
 			}
 		case <-a.sideSig:
 			a.handleSide()
+			a.sendIfQuiet()
 		case <-a.tickSig:
-			if a.tk != nil {
+			a.recordCursors()
+			if a.tk != nil && a.quietSig != nil {
+				a.quietTick()
+				a.takeCensus(false)
+			} else if a.tk != nil {
 				a.beforeTick()
 				now := a.reg.tickNo.Load()
 				a.onTick(dueTickNo(a.lastTickNo, now, a.reg.opts.Protocol.Tiers.ViewerPreviewEvery))
@@ -491,6 +521,7 @@ func (a *actor) handle(m any) {
 			return
 		}
 		ApplySnapshot(a.access, m.snap)
+		a.recorded = m.snap.Recorded
 		a.refreshPermissions()
 	case sweepMsg:
 		m.reply <- a.onSweep(m)
@@ -656,6 +687,7 @@ func (a *actor) onAttach(id Identity, peer Peer) *Session {
 	ps := &peerState{peer: peer, id: id, subscribed: map[string]bool{}, hidden: map[string]bool{}}
 	ps.sess = &Session{a: a, ps: ps}
 	ps.sess.tier.Store(a.tierOf(ps))
+	ps.cursorsLocked = a.access.HidesCursorsFor(id.UserID)
 	a.peers = append(a.peers, ps)
 	a.reg.peers.Add(1)
 	a.publishView()
@@ -670,6 +702,7 @@ func (a *actor) detach(ps *peerState) {
 	ps.queue = nil
 	if a.tk != nil {
 		a.tk.forget(ps)
+		a.hub.dropCursors("", ps)
 	}
 	for i, p := range a.peers {
 		if p == ps {
@@ -721,8 +754,17 @@ func (a *actor) persisted() int64 {
 	return a.board.LastSeq()
 }
 
-// announced is min(lastSeq, persistedSeq): never a seq Postgres does not have.
-func (a *actor) announced() int64 { return min(a.board.LastSeq(), a.persisted()) }
+// sendable is the highest seq that may leave: the board's with DeliverBeforeCommit, else the
+// committed one.
+func (a *actor) sendable() int64 {
+	if a.reg.opts.DeliverBeforeCommit {
+		return a.board.LastSeq()
+	}
+	return a.persisted()
+}
+
+// announced is min(lastSeq, sendable): without DeliverBeforeCommit never a seq Postgres does not have.
+func (a *actor) announced() int64 { return min(a.board.LastSeq(), a.sendable()) }
 
 func (a *actor) process(ps *peerState, in Inbound) {
 	if in.Reply != nil {
@@ -930,7 +972,12 @@ func (a *actor) onRowsLoaded(m loadRowsDone) {
 
 // subscribe is onSubscribe of connection.ts (the page is in memory).
 func (a *actor) subscribe(ps *peerState, m protocol.ClientMessage) {
+	need := needSome
+	if ps.subscribed[m.PageID] {
+		need = needAlways
+	}
 	ps.subscribe(m.PageID)
+	a.needCursors(ps, m.PageID, need)
 	metrics.SubscriptionsPerSocket.Observe(float64(len(ps.subs)))
 	a.publishView()
 	a.tierChanged(ps)
@@ -981,18 +1028,32 @@ func (a *actor) sendPage(ps *peerState, pageID string, since float64, hasSince b
 	if answer.Full && label != model.AnswerRequested {
 		metrics.FullResync.WithLabelValues(label).Inc()
 	}
+	// The seq the answer says it is at.
+	shown := seq
+	lost := hasSince && since > float64(a.lostFrom) && since < float64(a.lostTo)
+	if lost {
+		// The client holds changes a crashed process sent and never saved, newer than what is here by
+		// their versions. A full answer below its seq makes this copy win over them, as for any server
+		// that lost writes; the next elements frame takes the client's seq past the gap.
+		answer = model.Answer{Full: true, Reason: model.AnswerAhead}
+		shown = a.lostFrom
+		mode, label = "full", model.AnswerAhead
+	}
 	var elements []model.Stored
 	var texts *chunkTexts
 	switch {
 	case answer.Empty:
 	case answer.Full:
 		elements, texts = a.snapshot(ps, pageID, seq)
+		if lost {
+			texts = nil // the shared texts say seq
+		}
 	default:
 		elements = a.board.PageSinceAt(pageID, since, ps.id.UserID, seq)
 	}
 	metrics.CatchupElements.WithLabelValues(mode).Observe(float64(len(elements)))
 	size := max(1, a.reg.opts.PageChunkSize)
-	pa := &PageAnswer{pageID: pageID, seq: seq, full: answer.Full, size: size, elements: elements, texts: texts}
+	pa := &PageAnswer{pageID: pageID, seq: shown, full: answer.Full, size: size, elements: elements, texts: texts}
 	a.board.AnswerStarted(pageID)
 	if a.tk != nil {
 		pr := a.reg.opts.Protocol
@@ -1002,7 +1063,7 @@ func (a *actor) sendPage(ps *peerState, pageID string, since float64, hasSince b
 			// A chunk is the same text for every socket that sees the whole page at the same seq and
 			// from; below the board's seq the same seq and from give fewer elements after a write
 			// moved one above it, so the board's seq is in the key too.
-			if !a.access.HidesOthersFor(ps.id.UserID) {
+			if !lost && !a.access.HidesOthersFor(ps.id.UserID) {
 				from := "snapshot"
 				if !answer.Full {
 					from = strconv.FormatFloat(since, 'f', -1, 64)
@@ -1104,6 +1165,7 @@ func (a *actor) deliver(ps *peerState, pageID string, out model.CommitOutcome, s
 			return
 		}
 		a.releases = append(a.releases, releaseEntry{seq: out.Ack.Seq, pageID: pageID, origin: ps, frames: [][]byte{ack}, lateAck: out.Duplicate, receivedAt: received})
+		a.releaseNow()
 		return
 	}
 	frames := [][]byte{ack}
@@ -1127,6 +1189,14 @@ func (a *actor) deliver(ps *peerState, pageID string, out model.CommitOutcome, s
 		publish: true, publishUser: ps.id.UserID, stamp: stamp, extra: extra, receivedAt: received,
 		queuedAt: queuedAt,
 	})
+	a.releaseNow()
+}
+
+// releaseNow releases what was just merged when nothing waits for its COMMIT.
+func (a *actor) releaseNow() {
+	if a.reg.opts.DeliverBeforeCommit {
+		a.release()
+	}
 }
 
 func (a *actor) write(seq int64, written []model.Stored) {
@@ -1139,11 +1209,12 @@ func (a *actor) write(seq int64, written []model.Stored) {
 	}
 }
 
-// release sends everything the store committed, as one batch (Batcher.flush).
+// release sends everything the store committed (or merged, with DeliverBeforeCommit), as one batch
+// (Batcher.flush).
 func (a *actor) release() {
-	persisted := a.persisted()
+	sendable := a.sendable()
 	n := 0
-	for n < len(a.releases) && a.releases[n].seq <= persisted {
+	for n < len(a.releases) && a.releases[n].seq <= sendable {
 		n++
 	}
 	if n == 0 {
@@ -1151,7 +1222,7 @@ func (a *actor) release() {
 	}
 	batch := a.releases[:n:n]
 	a.releases = append([]releaseEntry(nil), a.releases[n:]...)
-	if telemetry.Default.Enabled() {
+	if telemetry.Default.Enabled() && !a.reg.opts.DeliverBeforeCommit {
 		now := time.Now()
 		for _, e := range batch {
 			if !e.queuedAt.IsZero() {
@@ -1386,6 +1457,7 @@ func (a *actor) refreshPermissions() {
 		}
 	}
 	a.publishView()
+	a.refreshCursors()
 }
 
 func (a *actor) onAkka(m akka.Message) {
@@ -1406,6 +1478,7 @@ func (a *actor) onAkka(m akka.Message) {
 		a.access.Update(ev.UserID, model.UserAccessChange{Locked: &v})
 	case akka.LockSettingsEvent:
 		a.access.HideViewersAnnotation = ev.HideViewersAnnotation
+		a.access.HideViewersCursor = ev.HideViewersCursor
 	case akka.JoinedEvent:
 		role, presenter, locked := ev.Role, ev.Presenter, ev.Locked
 		a.access.Update(ev.UserID, model.UserAccessChange{Role: &role, Presenter: &presenter, Locked: &locked})
@@ -1457,6 +1530,7 @@ func (a *actor) drawPoll(ev akka.PollEvent) {
 		seq := a.board.LastSeq()
 		a.write(seq, written)
 		a.releases = append(a.releases, releaseEntry{seq: seq, pageID: ev.PageID, written: written, publish: true, publishUser: ev.RequesterID})
+		a.releaseNow()
 		a.log.Info("poll result drawn", "pageId", ev.PageID, "elements", len(written))
 	}
 	if !a.needsLoad(ev.PageID, changes) {
@@ -1492,6 +1566,9 @@ func (a *actor) end() {
 	}
 	a.peers = nil
 	a.publishView()
+	if a.persisted() < a.board.LastSeq() {
+		a.reg.deps.Store.Hurry()
+	}
 }
 
 // finishEnd completes the end once everything up to lastSeq is committed; true when the actor stops.

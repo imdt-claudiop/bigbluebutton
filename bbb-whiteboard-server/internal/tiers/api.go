@@ -77,8 +77,9 @@ func SettingsFrom(c config.Tiers) Settings {
 	}
 }
 
-// PreviewIntervalMs is the preview cadence hint (welcome.previewIntervalMs): max(50, tickMs).
-func PreviewIntervalMs(tickMs int) int { return max(50, tickMs) }
+// PreviewIntervalMs is the preview cadence hint (welcome.previewIntervalMs): max(16, tickMs), a frame of
+// the writer's screen at least.
+func PreviewIntervalMs(tickMs int) int { return max(16, tickMs) }
 
 // HintsFor is layerHints of ticker.ts: a viewer gets previewIntervalMs * ViewerPreviewEvery and
 // KViewer streams, an editor previewIntervalMs and KEditor, a passive socket previewIntervalMs and 0.

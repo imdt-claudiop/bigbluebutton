@@ -51,7 +51,7 @@ type ClientMessage struct {
 	HasFeatures bool
 	Features    []string
 
-	// subscribe (PageID also of commit, clearPage, preview, previewResync, view, unsubscribe).
+	// subscribe (PageID also of commit, clearPage, preview, cursor, previewResync, view, unsubscribe).
 	// SinceSeq is set only for a number at or above 0, as sent.
 	PageID      string
 	HasSinceSeq bool
@@ -70,6 +70,10 @@ type ClientMessage struct {
 	From    int64
 	Pts     []int64
 	Set     map[string]any
+
+	// cursor: On is false when the pointer left the board (no position).
+	X, Y float64
+	On   bool
 
 	// previewResync
 	S int64
@@ -161,6 +165,8 @@ func DecodeClientMessage(data []byte, limits Limits) (ClientMessage, *ProtocolEr
 		return decodeClearPage(msg)
 	case "preview":
 		return decodePreview(msg), nil
+	case "cursor":
+		return decodeCursor(msg), nil
 	case "previewResync":
 		return decodePreviewResync(msg), nil
 	case "view":
@@ -312,6 +318,30 @@ func decodePreview(msg map[string]any) ClientMessage {
 		return ClientMessage{T: "preview", PageID: pageID, Form: "set", ID: id, Set: set}
 	}
 	return dropped
+}
+
+// decodeCursor: x and y are finite numbers, or both absent for a pointer that left the board.
+func decodeCursor(msg map[string]any) ClientMessage {
+	dropped := ClientMessage{T: "cursor", Dropped: true}
+	pageID, ok := msg["pageId"].(string)
+	if !ok {
+		return dropped
+	}
+	x, hasX := msg["x"]
+	y, hasY := msg["y"]
+	if !hasX && !hasY {
+		return ClientMessage{T: "cursor", PageID: pageID}
+	}
+	nx, okX := x.(json.Number)
+	ny, okY := y.(json.Number)
+	if !okX || !okY {
+		return dropped
+	}
+	m := ClientMessage{T: "cursor", PageID: pageID, X: toFloat(nx), Y: toFloat(ny), On: true}
+	if math.IsInf(m.X, 0) || math.IsInf(m.Y, 0) || math.IsNaN(m.X) || math.IsNaN(m.Y) {
+		return dropped
+	}
+	return m
 }
 
 func decodePreviewResync(msg map[string]any) ClientMessage {

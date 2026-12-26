@@ -20,9 +20,16 @@
 // hideViewersAnnotation); each author gets the others' elements and its own ack (and the elements an
 // index repair changed beside its own) interleaved in seq order; then the late acks. sentSeq rises
 // to the batch's highest seq, and each commit of the batch is published as
-// WhiteboardElementsCommittedEvtMsg in seq order (events.publishCommits). Nothing is sent or
-// published before its COMMIT. Refusal acks (too many changes, rate limited) go out at once at
-// sentSeq, which never announces an element not yet sent.
+// WhiteboardElementsCommittedEvtMsg in seq order (events.publishCommits). Refusal acks (too many
+// changes, rate limited) go out at once at sentSeq, which never announces an element not yet sent.
+//
+// What holds a release is Options.DeliverBeforeCommit (persistence.deliverBeforeCommit). True, the
+// default: nothing, the merge is released from memory right away (into the next tick) and the flusher
+// saves behind it; "committed" above then reads "merged". A process that crashes loses what was not
+// saved, so clients may hold elements and seqs Postgres never had: a meeting loaded again starts its
+// seqs after a gap (Options.SeqGap, committed before the first socket is answered), and a sinceSeq
+// inside the gap gets a full page that says it is behind (actor.sendPage). False: nothing is sent or
+// published before its COMMIT.
 package meeting
 
 import (
@@ -117,9 +124,13 @@ type Peer interface {
 
 // Store is what the actors need of persistence (store.Store in production, a fake in tests). The
 // load and read methods block and are called on helper goroutines; Write, Overloaded, SetPersisted,
-// PersistedSeq and Forget are called on the actor and never block.
+// PersistedSeq, Hurry and Forget are called on the actor and never block.
 type Store interface {
 	EnsureMeeting(ctx context.Context, meetingID string) error
+	// EnsureMeetingNew is EnsureMeeting telling whether the meeting was not known before; AdvanceSeq
+	// commits a higher last_seq. Both only with Options.DeliverBeforeCommit.
+	EnsureMeetingNew(ctx context.Context, meetingID string) (created bool, err error)
+	AdvanceSeq(ctx context.Context, meetingID string, seq int64) error
 	LoadMeeting(ctx context.Context, meetingID string) ([]model.Stored, int64, error)
 	LoadShell(ctx context.Context, meetingID string) (model.Shell, error)
 	LoadPage(ctx context.Context, meetingID, pageID string, horizon time.Duration) (model.PageLoad, error)
@@ -127,6 +138,8 @@ type Store interface {
 	MarkEnded(ctx context.Context, meetingID string) error
 	Write(w store.PendingWrite) error
 	Overloaded() bool
+	// Hurry asks the writes queued now to be committed without waiting for the next flush.
+	Hurry()
 	SetPersisted(meetingID string, seq int64)
 	PersistedSeq(meetingID string) (int64, bool)
 	WhenPersisted(ctx context.Context, meetingID string, seq int64) error
@@ -150,6 +163,11 @@ type Options struct {
 	// PreviewBatch: previews of a page go out at most this often; 0 relays each at once.
 	PreviewBatch   time.Duration
 	PublishCommits bool
+	// DeliverBeforeCommit: a merge is released at once, from memory; Postgres is written behind it.
+	DeliverBeforeCommit bool
+	// SeqGap is how far the seqs of a meeting loaded again start after the last one in Postgres (with
+	// DeliverBeforeCommit): above everything a crashed process may have sent and not saved.
+	SeqGap int64
 	// SnapshotTimeout bounds the load's snapshot request (server.snapshotTimeoutMs).
 	SnapshotTimeout time.Duration
 
@@ -190,6 +208,8 @@ func OptionsFrom(c *config.Config) Options {
 		BatchElements:          c.Broadcast.BatchElements,
 		PreviewBatch:           time.Duration(c.Broadcast.PreviewBatchMs) * time.Millisecond,
 		PublishCommits:         c.Events.PublishCommits,
+		DeliverBeforeCommit:    c.Persistence.DeliverBeforeCommit,
+		SeqGap:                 max(100000, 2*int64(c.Persistence.MaxQueuedRows)),
 		SnapshotTimeout:        time.Duration(c.Server.SnapshotTimeoutMs) * time.Millisecond,
 		MemoryEnabled:          c.Memory.Enabled,
 		PageIdle:               minutes(c.Memory.PageIdleMinutes),
@@ -257,6 +277,7 @@ func ApplySnapshot(access *model.Access, s akka.Snapshot) {
 		access.Update(u.UserID, model.UserAccessChange{Role: &role, Presenter: &presenter, WriteAccess: &write, Locked: &locked})
 	}
 	access.HideViewersAnnotation = s.HideViewersAnnotation
+	access.HideViewersCursor = s.HideViewersCursor
 	access.MultiUserWhiteboardEnabled = s.MultiUserWhiteboardEnabled
 }
 

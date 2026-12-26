@@ -341,9 +341,9 @@ func TestSettingsFrom(t *testing.T) {
 }
 
 // PreviewIntervalMs is the cadence hint of the welcome (M3-SPEC section 1 item 7): the tick, at
-// least 50 ms.
+// least 16 ms.
 func TestPreviewIntervalMs(t *testing.T) {
-	for _, c := range []struct{ tick, want int }{{50, 50}, {60, 60}, {250, 250}, {20, 50}, {0, 50}, {49, 50}, {51, 51}} {
+	for _, c := range []struct{ tick, want int }{{50, 50}, {60, 60}, {250, 250}, {33, 33}, {20, 20}, {0, 16}, {10, 16}} {
 		if got := tiers.PreviewIntervalMs(c.tick); got != c.want {
 			t.Fatalf("PreviewIntervalMs(%d) = %d, want %d", c.tick, got, c.want)
 		}
@@ -363,11 +363,11 @@ func TestHintsFor(t *testing.T) {
 		{tiers.Editor, 50, tiers.Hints{TickMs: 50, PreviewIntervalMs: 50, PreviewStreams: 16}},
 		{tiers.Viewer, 50, tiers.Hints{TickMs: 50, PreviewIntervalMs: 200, PreviewStreams: 8}},
 		{tiers.Passive, 50, tiers.Hints{TickMs: 50, PreviewIntervalMs: 50, PreviewStreams: 0}},
-		// A longer tick moves every interval; a tick under 50 ms keeps the 50 ms floor.
+		// A longer tick moves every interval; a tick under 16 ms keeps the 16 ms floor.
 		{tiers.Viewer, 60, tiers.Hints{TickMs: 60, PreviewIntervalMs: 240, PreviewStreams: 8}},
 		{tiers.Editor, 250, tiers.Hints{TickMs: 250, PreviewIntervalMs: 250, PreviewStreams: 16}},
-		{tiers.Editor, 20, tiers.Hints{TickMs: 20, PreviewIntervalMs: 50, PreviewStreams: 16}},
-		{tiers.Viewer, 20, tiers.Hints{TickMs: 20, PreviewIntervalMs: 200, PreviewStreams: 8}},
+		{tiers.Editor, 0, tiers.Hints{TickMs: 0, PreviewIntervalMs: 16, PreviewStreams: 16}},
+		{tiers.Viewer, 0, tiers.Hints{TickMs: 0, PreviewIntervalMs: 64, PreviewStreams: 8}},
 	}
 	for _, c := range cases {
 		if got := tiers.HintsFor(c.tier, c.tick, s); got != c.want {

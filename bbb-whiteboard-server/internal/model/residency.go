@@ -647,6 +647,7 @@ func (a *Access) Clone() *Access {
 	c := &Access{
 		users:                      make(map[string]*UserAccess, len(a.users)),
 		HideViewersAnnotation:      a.HideViewersAnnotation,
+		HideViewersCursor:          a.HideViewersCursor,
 		MultiUserWhiteboardEnabled: a.MultiUserWhiteboardEnabled,
 	}
 	for id, u := range a.users {

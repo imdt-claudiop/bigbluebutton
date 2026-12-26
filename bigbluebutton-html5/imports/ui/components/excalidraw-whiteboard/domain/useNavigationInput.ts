@@ -67,15 +67,17 @@ export default function useNavigationInput(o: {
   wheelZoomRequiresCtrl: boolean;
   canWrite: boolean;
   skipToSlide: (num: number, seenTotalPages: number) => void;
-  publishCursor: (whiteboardId: string, x: number, y: number) => void;
+  publishCursor: (pageId: string, x: number, y: number) => void;
+  /** The pointer left the board. */
+  leaveCursor: () => void;
   laser: { onPointer(x: number, y: number, button: 'up' | 'down'): void };
 }): NavigationInput {
   const {
     container: containerRef, apiRef, camera: cameraControl, pages, isPresenter, hasWBAccess, wheelZoomRequiresCtrl,
-    canWrite, skipToSlide, publishCursor, laser,
+    canWrite, skipToSlide, publishCursor, leaveCursor, laser,
   } = o;
   const latest = useLatest({
-    isPresenter, hasWBAccess, wheelZoomRequiresCtrl, canWrite, skipToSlide, publishCursor,
+    isPresenter, hasWBAccess, wheelZoomRequiresCtrl, canWrite, skipToSlide, publishCursor, leaveCursor,
   });
 
   const lastWheelStepAtRef = useRef(0);
@@ -210,6 +212,19 @@ export default function useNavigationInput(o: {
       if (event.code === 'Space') spaceHeldRef.current = event.type === 'keydown';
     };
     const onBlur = () => { spaceHeldRef.current = false; };
+    // The cursor others see goes when the pointer leaves the board. A stroke may go on past the edge:
+    // then it goes when the button is let go. A finger has no pointer to leave with: its last place stays.
+    let outside = false;
+    const onPointerEnter = () => { outside = false; };
+    const onPointerLeave = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      outside = true;
+      if (!event.buttons) latest.current.leaveCursor();
+    };
+    const onPointerUpOutside = () => { if (outside) latest.current.leaveCursor(); };
+    container.addEventListener('pointerenter', onPointerEnter);
+    container.addEventListener('pointerleave', onPointerLeave);
+    window.addEventListener('pointerup', onPointerUpOutside);
     container.addEventListener('wheel', onWheel, { capture: true, passive: false });
     container.addEventListener('pointerdown', onPointerDown, { capture: true });
     container.addEventListener('pointermove', onTouchPointerMove, { capture: true });
@@ -229,6 +244,9 @@ export default function useNavigationInput(o: {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
       window.removeEventListener('blur', onBlur);
+      container.removeEventListener('pointerenter', onPointerEnter);
+      container.removeEventListener('pointerleave', onPointerLeave);
+      window.removeEventListener('pointerup', onPointerUpOutside);
     };
   }, []);
 
