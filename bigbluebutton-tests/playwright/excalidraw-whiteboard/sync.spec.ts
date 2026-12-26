@@ -26,6 +26,33 @@ test.describe.parallel('Excalidraw whiteboard sync', { tag: '@ci' }, () => {
     await sync.concurrentEditOfOneElement();
   });
 
+  test('A cleared stroke does not come back from its author', async ({ browser, context, page }, testInfo) => {
+    await ExcalidrawSync.prepareVersionTies(page);
+    const sync = new ExcalidrawSync(browser, context);
+    await sync.initPages(page, testInfo);
+    await sync.clearAfterOwnStroke();
+  });
+
+  test('A clear wins over a drag that ended where it started', async ({ browser, context, page }, testInfo) => {
+    const sync = new ExcalidrawSync(browser, context);
+    await sync.initPages(page, testInfo);
+    await sync.clearAfterDragBackToStart();
+  });
+
+  test('A redo before the undo is acked is kept', async ({ browser, context, page }, testInfo) => {
+    await ExcalidrawSync.prepareSlowServer(page);
+    const sync = new ExcalidrawSync(browser, context);
+    await sync.initPages(page, testInfo);
+    await sync.redoBeforeTheUndoIsAcked();
+  });
+
+  test('Moving a shape back before the move is acked is kept', async ({ browser, context, page }, testInfo) => {
+    await ExcalidrawSync.prepareSlowServer(page);
+    const sync = new ExcalidrawSync(browser, context);
+    await sync.initPages(page, testInfo);
+    await sync.moveBackBeforeTheMoveIsAcked();
+  });
+
   test('Reconnect in the middle of a stroke', async ({ browser, context, page }, testInfo) => {
     await ExcalidrawSync.prepareReconnect(page);
     const sync = new ExcalidrawSync(browser, context);

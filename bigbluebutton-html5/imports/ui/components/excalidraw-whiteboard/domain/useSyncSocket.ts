@@ -19,7 +19,8 @@ const randomId = () => Math.random().toString(36).slice(2, 12);
 /** What the shell binds after every hook ran: the socket's callbacks reach the latest of these. */
 export interface SyncHandlers {
   onPage(pageId: string, elements: WireElement[], info: ChunkInfo<WireElement>): void;
-  onElements(pageId: string, elements: WireElement[], previous: Map<string, WireElement>): void;
+  /** `by`: the user who wrote them, this one included. */
+  onElements(pageId: string, elements: WireElement[], by: string, previous: Map<string, WireElement>): void;
   onAck(pageId: string, results: ChangeResult[]): void;
   /** `by`: the author as the server authenticated it (the laser keys on it). */
   onPreview(pageId: string, element: WireElement, by: string): void;
@@ -93,7 +94,7 @@ export default function useSyncSocket(o: {
       diagnostics: diagnostics ?? undefined,
     }, {
       onPage: (pageId, elements, info) => handlersRef.current.onPage(pageId, elements, info),
-      onElements: (pageId, elements, _by, previous) => handlersRef.current.onElements(pageId, elements, previous),
+      onElements: (pageId, elements, by, previous) => handlersRef.current.onElements(pageId, elements, by, previous),
       onAck: (pageId, results) => {
         // An ack means the server stored the change again: a storage outage is over.
         setStorageUnavailable(false);

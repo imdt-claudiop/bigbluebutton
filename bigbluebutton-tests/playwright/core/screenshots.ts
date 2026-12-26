@@ -14,10 +14,11 @@ export function screenshotMask(page: PlaywrightPage): Locator[] {
 // function that gives the focus back, so that the test carries on as before: the whiteboard's
 // keyboard shortcuts only reach it while it is focused.
 export async function prepareForScreenshot(testPage: Page): Promise<() => Promise<void>> {
+  // Read first: closing a toast takes the focus away from what had it.
+  const focused = await testPage.page.evaluateHandle(() => document.activeElement);
   await testPage.closeAllToastNotifications();
   await testPage.page.mouse.move(0, 0);
-  const focused = await testPage.page.evaluateHandle(() => document.activeElement);
-  await focused.evaluate((element) => (element as HTMLElement | null)?.blur());
+  await testPage.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expect(testPage.page.locator('[data-tippy-root]'), 'should not display a tooltip').toHaveCount(0);
   return async () => {
     await focused.evaluate((element) => (element as HTMLElement | null)?.focus({ preventScroll: true }));

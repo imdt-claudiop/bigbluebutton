@@ -263,7 +263,9 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
   // The socket's callbacks reach the latest of these, bound after every hook ran.
   socket.bindHandlers({
     onPage: (pageId, elements, info) => remote.onPage(pageId, elements, info, () => commits.scheduleFlush()),
-    onElements: (pageId, elements, previous) => remote.onElements(pageId, elements, previous),
+    onElements: (pageId, elements, by, previous) => remote.onElements(
+      pageId, elements, by === userId ? commits.basesOfOwnWrites(elements, previous) : previous,
+    ),
     onAck: (pageId, results) => commits.onAck(pageId, results),
     onPreview: (pageId, element, by) => previews.onPreview(pageId, element, by),
     onPreviewFrame: (pageId, elements, ended, finished, authors) => previews.onPreviewFrame(

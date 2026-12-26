@@ -34,6 +34,12 @@ export interface LocalCommits {
   flush(): void;
   /** Arms a flush for after the current task. */
   scheduleFlush(): void;
+  /**
+   * This user's own writes came back in `elements`, before their ack: the copies the local edits
+   * started from are the ones sent, not the server copies replaced (`previous`). Against those, an edit
+   * that undoes the one in flight (a redo right after an undo) would read as no change and be lost.
+   */
+  basesOfOwnWrites(elements: WireElement[], previous: Map<string, WireElement>): Map<string, WireElement>;
   /** The server's answer to a commit, from the socket. */
   onAck(pageId: string, results: ChangeResult[]): void;
   /** Marks the element being drawn (stable seed, highlight), from Excalidraw's onChange. */
@@ -136,7 +142,8 @@ export default function useLocalCommits(o: {
     }
     commitBatches(changes).forEach((batch) => {
       batch.forEach((c) => {
-        inflightRef.current.set(c.id, { version: sentVersion(c), snapshot: byId.get(c.id)! });
+        // A copy: Excalidraw changes its elements in place, and an edit before the ack would change it too.
+        inflightRef.current.set(c.id, { version: sentVersion(c), snapshot: { ...byId.get(c.id)! } });
       });
       client.commit(p.pageId, batch);
     });
@@ -146,6 +153,15 @@ export default function useLocalCommits(o: {
   const scheduleFlush = () => {
     if (flushTimerRef.current) return;
     flushTimerRef.current = setTimeout(() => { flushTimerRef.current = null; flush(); }, 0);
+  };
+
+  const basesOfOwnWrites = (elements: WireElement[], previous: Map<string, WireElement>) => {
+    const bases = new Map(previous);
+    elements.forEach(({ id }) => {
+      const sent = inflightRef.current.get(id);
+      if (sent) bases.set(id, sent.snapshot);
+    });
+    return bases;
   };
 
   const onAck = (pageId: string, results: ChangeResult[]) => {
@@ -197,6 +213,6 @@ export default function useLocalCommits(o: {
   }, []);
 
   return {
-    flush, scheduleFlush, onAck, markDrawing,
+    flush, scheduleFlush, basesOfOwnWrites, onAck, markDrawing,
   };
 }

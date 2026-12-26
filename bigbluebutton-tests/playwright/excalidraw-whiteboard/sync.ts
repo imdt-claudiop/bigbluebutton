@@ -1,10 +1,12 @@
+import { inflateRawSync } from 'node:zlib';
+
 import { type BrowserContext, expect, type Page as PlaywrightPage } from '@playwright/test';
 
 import { ELEMENT_WAIT_LONGER_TIME } from '../core/constants';
 import { elements as e } from '../core/elements';
 import { Page } from '../core/page';
 import { MultiUsers } from '../user/multiusers';
-import { dragAcrossWhiteboard } from '../whiteboard/util';
+import { dragAcrossWhiteboard, openClearAnnotations } from '../whiteboard/util';
 
 const element = '[data-test="wbElement"]';
 
@@ -164,6 +166,56 @@ async function darkRightEnd(page: PlaywrightPage, shot: Buffer, y: number, xMin:
   );
 }
 
+type WireCopy = { version?: number; versionNonce?: number; isDeleted?: boolean };
+
+/**
+ * Sets the nonces of the server copies this page gets: the lowest for a live element, the highest for a
+ * deleted one. Excalidraw's reconcile keeps, of two copies with the same version, the one with the lowest
+ * nonce, so a local copy that reached the version of a deletion always wins instead of now and then.
+ */
+async function favorLocalCopiesOnTies(page: PlaywrightPage) {
+  await page.routeWebSocket(
+    (url) => url.pathname === WHITEBOARD_SOCKET_PATH,
+    (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        // Plain text, a 0x00 JSON frame or a 0x01 deflate frame.
+        let text: string;
+        if (typeof message === 'string') text = message;
+        else if (message[0] === 0) text = message.subarray(1).toString('utf8');
+        else text = inflateRawSync(message.subarray(1)).toString('utf8');
+        const frame = JSON.parse(text, (_key, value: WireCopy | null) => {
+          if (typeof value?.versionNonce !== 'number') return value;
+          return { ...value, versionNonce: value.isDeleted ? 2 ** 31 - 1 : 1 };
+        });
+        ws.send(JSON.stringify(frame));
+      });
+      ws.onClose((code, reason) => server.close({ code, reason }));
+      server.onClose((code, reason) => ws.close({ code, reason }));
+    },
+  );
+}
+
+/** How late the server's frames reach the page of prepareSlowServer: room for an edit before the ack. */
+const SLOW_SERVER_MS = 600;
+
+/** The frames of the whiteboard server reach the page late, in order, as on a slow network. */
+async function delayServerFrames(page: PlaywrightPage) {
+  await page.routeWebSocket(
+    (url) => url.pathname === WHITEBOARD_SOCKET_PATH,
+    (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        setTimeout(() => ws.send(message), SLOW_SERVER_MS);
+      });
+      ws.onClose((code, reason) => server.close({ code, reason }));
+      server.onClose((code, reason) => ws.close({ code, reason }));
+    },
+  );
+}
+
 /** The reconnect backoff cap of the client (30 s) plus a margin. */
 const RECONNECT_CAP_WAIT = 35000;
 
@@ -219,6 +271,92 @@ export class ExcalidrawSync extends MultiUsers {
     const after = (await boardState(this.userPage.page))[0];
     expect(after.left, 'should keep the move of the viewer').toBeGreaterThan(before.left + 20);
     await expectSameBoard(this.userPage, this.modPage, 1);
+  }
+
+  static async prepareVersionTies(page: PlaywrightPage) {
+    await favorLocalCopiesOnTies(page);
+  }
+
+  static async prepareSlowServer(page: PlaywrightPage) {
+    await delayServerFrames(page);
+  }
+
+  /** The presenter draws a rectangle, stored and acked, and still selected. */
+  private async presenterRectangle() {
+    await this.modPage.waitForSelector(e.whiteboard, ELEMENT_WAIT_LONGER_TIME);
+    await this.userPage.waitForSelector(e.whiteboard, ELEMENT_WAIT_LONGER_TIME);
+    await this.modPage.waitAndClick(e.wbRectangleShape);
+    await dragAcrossWhiteboard(this.modPage, 0.3, 0.5);
+    await expectSameBoard(this.modPage, this.userPage, 1);
+    await this.modPage.page.waitForTimeout(2 * SLOW_SERVER_MS);
+  }
+
+  // The redo comes while the undo waits for its ack: the undo's answer must not delete the shape again.
+  async redoBeforeTheUndoIsAcked() {
+    await this.presenterRectangle();
+    const shape = this.modPage.page.locator(element);
+    await this.modPage.page.locator(e.wbUndo).click();
+    await expect(shape).toHaveCount(0);
+    await this.userPage.waitUntilHaveCountSelector(element, 0, ELEMENT_WAIT_LONGER_TIME);
+    await this.modPage.page.locator(e.wbRedo).click();
+    await expect(shape).toHaveCount(1);
+    await this.modPage.page.waitForTimeout(4 * SLOW_SERVER_MS);
+    await expectSameBoard(this.modPage, this.userPage, 1);
+  }
+
+  // The shape is moved and, before the ack, moved back: it stays where it started for both users.
+  async moveBackBeforeTheMoveIsAcked() {
+    await this.presenterRectangle();
+    const [before] = await boardState(this.modPage.page);
+    await this.modPage.page.keyboard.press('Shift+ArrowRight');
+    await expect
+      .poll(async () => (await boardState(this.userPage.page))[0].left, { timeout: ELEMENT_WAIT_LONGER_TIME })
+      .toBeGreaterThan(before.left);
+    await this.modPage.page.keyboard.press('Shift+ArrowLeft');
+    await this.modPage.page.waitForTimeout(4 * SLOW_SERVER_MS);
+    expect((await boardState(this.modPage.page))[0].left, 'should be back where it started').toBe(before.left);
+    await expectSameBoard(this.modPage, this.userPage, 1);
+  }
+
+  /** The presenter clears the page: it is empty for both users, and nothing comes back later. */
+  async clearLeavesNothing() {
+    await openClearAnnotations(this.modPage);
+    await this.modPage.waitAndClick(e.confirmClearAnnotationsButton);
+    await expectSameBoard(this.modPage, this.userPage, 0);
+    await this.modPage.page.waitForTimeout(2000);
+    await expectSameBoard(this.modPage, this.userPage, 0);
+  }
+
+  // The writer gets its own stroke back in `elements` before the ack. The ack must not raise the
+  // version of the local copy, or it ties with the deletion of a clear and may bring the stroke back.
+  async clearAfterOwnStroke() {
+    await this.modPage.waitForSelector(e.whiteboard, ELEMENT_WAIT_LONGER_TIME);
+    await this.userPage.waitForSelector(e.whiteboard, ELEMENT_WAIT_LONGER_TIME);
+    await this.modPage.waitAndClick(e.wbPencilShape);
+    await dragAcrossWhiteboard(this.modPage, 0.3, 0.5);
+    await expectSameBoard(this.modPage, this.userPage, 1);
+    await this.clearLeavesNothing();
+  }
+
+  // A drag that ends where it started raises the version of the viewer's local copy and changes nothing:
+  // the clear, with a lower version, still wins on the viewer's page.
+  async clearAfterDragBackToStart() {
+    await this.giveViewerWriteAccess();
+    await this.userPage.waitAndClick(e.wbRectangleShape);
+    await dragAcrossWhiteboard(this.userPage, 0.3, 0.5);
+    await expectSameBoard(this.modPage, this.userPage, 1);
+    const box = (await this.userPage.page.locator(e.wbDrawnShape).boundingBox())!;
+    const { mouse } = this.userPage.page;
+    await this.userPage.waitAndClick(e.wbShapesButton);
+    await mouse.move(box.x + 2, box.y + box.height / 2);
+    await mouse.down();
+    await mouse.move(box.x + 80, box.y + box.height / 2 + 60, { steps: 10 });
+    const moved = (await this.userPage.page.locator(e.wbDrawnShape).boundingBox())!;
+    expect(moved.x, 'should be dragging the rectangle').toBeGreaterThan(box.x + 20);
+    await mouse.move(box.x + 2, box.y + box.height / 2, { steps: 10 });
+    await mouse.up();
+    await expectSameBoard(this.modPage, this.userPage, 1);
+    await this.clearLeavesNothing();
   }
 
   // The connection drops in the middle of a stroke: the stroke is committed after the reconnect,

@@ -20,6 +20,8 @@ export interface MergeDeps<W, S, T> {
   /** The server copies (clientRef.current?.shadows). */
   shadows?: Map<string, W>;
   isSlide: (el: { id: string }) => boolean;
+  /** The element this user is editing, resizing or drawing now: Excalidraw's reconcile keeps it. */
+  isBeingEdited: (el: { id: string }) => boolean;
   fromWire: (elements: W[]) => S[];
   /** reconcileElements with the app state. */
   reconcile: (local: readonly S[], incoming: readonly S[]) => readonly S[];
@@ -59,8 +61,15 @@ export function mergeServerElements<W extends { id: string }, S extends { id: st
 ): readonly S[] {
   // One copy per id (the last): Excalidraw gives a repeated id a new one, a duplicate element.
   const unique = Array.from(new Map(elements.map((el) => [el.id, el])).values());
-  const incoming = deps.fromWire(rebaseLocalEdits(current, unique, options.previous, deps));
+  const rebased = rebaseLocalEdits(current, unique, options.previous, deps);
+  const incoming = deps.fromWire(rebased);
   const incomingIds = new Set(incoming.map((el) => el.id));
+  // The local edits have a base and nothing changed here since: the new copy wins whatever the local
+  // version (a drag that ends where it started raises it). Reconcile alone would keep the local copy,
+  // which would then be committed over the server's and bring a cleared drawing back for everyone.
+  const unchangedIds = new Set(unique
+    .filter((el, i) => rebased[i] === el && !!options.previous?.has(el.id))
+    .map((el) => el.id));
   const { shadows } = deps;
   let local = current.filter((el) => {
     if (deps.previews.has(el.id) && incomingIds.has(el.id)) {
@@ -68,7 +77,7 @@ export function mergeServerElements<W extends { id: string }, S extends { id: st
       deps.previews.delete(el.id);
       return false;
     }
-    return true;
+    return !unchangedIds.has(el.id) || deps.isBeingEdited(el);
   });
   if (options.full) {
     // A snapshot: what the server no longer shows this user goes, except the slide and what

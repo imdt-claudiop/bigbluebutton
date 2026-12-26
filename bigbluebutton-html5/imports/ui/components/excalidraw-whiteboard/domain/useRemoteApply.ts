@@ -35,7 +35,7 @@ export interface RemoteApply {
   applyServerElements(elements: WireElement[], options?: MergeOptions<WireElement>): void;
   /** A page chunk from the socket; `afterComplete` runs once the complete page is in the scene. */
   onPage(pageId: string, elements: WireElement[], info: ChunkInfo<WireElement>, afterComplete: () => void): void;
-  /** Writes of other users (or index repairs) on a page, from the socket. */
+  /** Writes on a page (or index repairs), from the socket; `previous`: the copies local edits started from. */
   onElements(pageId: string, elements: WireElement[], previous: Map<string, WireElement>): void;
 }
 
@@ -63,11 +63,14 @@ export default function useRemoteApply(o: {
   ): readonly SceneElement[] => {
     const excalidraw = apiRef.current;
     if (!excalidraw) return current;
+    const { editingTextElement, resizingElement, newElement } = excalidraw.getAppState();
+    const editedIds = new Set([editingTextElement?.id, resizingElement?.id, newElement?.id]);
     return mergeWith(current, elements, options, {
       previews: previews.map(),
       clearTimer: (timer: ReturnType<typeof setTimeout>) => clearTimeout(timer),
       shadows: client()?.shadows,
       isSlide: isSlideElement,
+      isBeingEdited: (el) => editedIds.has(el.id),
       fromWire: (wire: WireElement[]) => fromWire(wire) as unknown as SceneElement[],
       reconcile: (local, incoming) => reconcileElements(
         local as Parameters<typeof reconcileElements>[0],

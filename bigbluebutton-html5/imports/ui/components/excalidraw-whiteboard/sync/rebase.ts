@@ -15,6 +15,8 @@ export interface Versioned {
 /**
  * The local element moved onto a newer server copy: `incoming` plus what changed locally since
  * `base` (the copy the local edits started from). Unchanged since `base`: the server copy as is.
+ * Already `incoming` (this user's own write came back in `elements` before its ack): nothing to carry
+ * over; what the server filled in would read as a local change and raise the version for nothing.
  */
 export function rebaseOne<W extends Versioned>(
   mine: W,
@@ -23,6 +25,7 @@ export function rebaseOne<W extends Versioned>(
   patchFrom: (local: W, shadow: W) => Record<string, unknown>,
 ): W {
   if (mine.version === base.version && mine.versionNonce === base.versionNonce) return incoming;
+  if (mine.version === incoming.version && mine.versionNonce === incoming.versionNonce) return incoming;
   const patch = patchFrom(mine, base);
   delete patch.index;
   if (Object.keys(patch).length === 0) return incoming;
